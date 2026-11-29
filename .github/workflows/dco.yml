@@ -8,8 +8,9 @@
 # a Signed-off-by trailer from its author, except the commits of a
 # registered automation identity (forsgren#725): an account listed in
 # .github/dco-exempt-identities.conf that GitHub authenticated as the one
-# that opened the pull request or pushed to main, never a commit's author
-# name or email. Such a commit carries no sign-off: an exemption, not a
+# that pushed to main, never a commit's author name or email. In a pull
+# request only Dependabot is exempt, and only in one it opened
+# (forsgren#727). Such a commit carries no sign-off: an exemption, not a
 # certification. Scripts/check_dco.sh decides, and
 # Scripts/test_check_dco.sh proves it in sfl and Quality on every run.
 # The list is never read from the change judged: a pull request gets the

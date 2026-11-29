@@ -739,10 +739,12 @@ carries none and is exempt, named as such, which is not a certification by
 that account. A commit is exempt only when its author email is the noreply
 address of an identity in `.github/dco-exempt-identities.conf` (numeric
 account id and login, both) and GitHub authenticated that same account as
-the one that opened the pull request (`pull_request.user`) or pushed to
-`main` (the push event's `sender`, the payload's, so a re-run by someone
-else changes nothing), type, login and id passed through `env:`; in a pull
-request the commit must also be linked to that account. Never on the
+the one that pushed to `main` (the push event's `sender`, the payload's, so
+a re-run by someone else changes nothing) or, for Dependabot alone (id and
+login both), as the one that opened the pull request (`pull_request.user`;
+forsgren#727: another listed identity's commits in a pull request carry the
+sign-off as a person's do), type, login and id passed through `env:`; in a
+pull request the commit must also be linked to that account. Never on the
 commit's author name or email alone, which anyone can write, nor on the
 linked account alone, which GitHub derives from that email: a person who
 pushes a commit that names a listed identity is the authenticated account,

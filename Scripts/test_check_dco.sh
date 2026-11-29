@@ -105,6 +105,9 @@
 #  43c. the same, signed off under the agent's email  -> red
 #  43d. the same in a pull request the person opened,
 #       GitHub linking the commit to the agent        -> red
+#  43e. the agent's own commit in a pull request the
+#       agent opened: only Dependabot is exempt in a
+#       pull request, in its own (forsgren#727)       -> red
 #  44. an identity that is not in the list pushed its
 #      own commit, unsigned or signed off             -> red
 #  44c. the agent's login under another account id    -> red
@@ -123,7 +126,8 @@
 #  49. the workflow hands over the authenticated account and the base list
 # One mutation proof per condition of the exemption: resting on the listed
 # author email alone (43 and 17 green), without the pusher comparison (43b),
-# without the list (44), without the linked account (15), without the
+# without the list (44), with any listed opener in a pull request, not
+# only Dependabot (43e), without the linked account (15), without the
 # actor (10b), with a sign-off allowed on an exempt commit (45) or on an
 # unlisted bot's (43c), and with the list read from the pushed tree (48b).
 # One mutation proof per condition (the DCO run's success, merged, this
@@ -689,8 +693,11 @@ want_red "43c. impersonation, signed off under the agent's own email" "commit 43
 commit 434343434343dddd "$AGENT_EMAIL" "$AGENT_MSG" "Bot:example-agent[bot]" > "$TMP/agent-pull.txt"
 capture "$CHECK" "$TMP/agent-pull.txt" "$MALLORY" "$LIST" opener
 want_red "43d. impersonation in a pull request a person opened, the commit linked to the agent's account" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+# 43e (forsgren#727): in a pull request only Dependabot is exempt, and only
+# in its own; a listed identity that is not Dependabot opening a pull
+# request with its own unsigned commit is red.
 capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener
-want_green "43e. the same commit in a pull request the agent opened" "is exempt: authored by the registered automation identity example-agent[bot], which opened this pull request"
+want_red "43e. a listed identity that is not Dependabot opened a pull request with its own unsigned commit" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
 
 UNKNOWN="Bot:unknown-agent[bot]:777"
 UNKNOWN_EMAIL="777+unknown-agent[bot]@users.noreply.github.com"
@@ -886,9 +893,10 @@ exempt_mutant() {
 NO_ACTOR='s/^  \[ -n "[$]actor_email" \] || return 1$/  :/'
 NO_LISTED='s/^  grep -qxF -- "[$]email" <<< "[$]listed_emails" || return 1$/  :/'
 NO_SAME='s/^  \[ "[$]email" = "[$]actor_email" \] || return 1$/  :/'
+NO_DEPENDABOT='s/^  \[ "[$]ROLE" = "pusher" \] || \[ "[$]actor_email" = "[$]DEPENDABOT_NOREPLY" \] || return 1$/  :/'
 NO_LINKED='s/^  \[ "[$]ROLE" = "pusher" \] || \[ "[$]account" = "Bot:[$]{actor_login}" \] || return 1$/  :/'
 
-exempt_mutant byemail "${NO_ACTOR};${NO_SAME};${NO_LINKED}" "$TMP/agent.txt" "$MALLORY" pusher \
+exempt_mutant byemail "${NO_ACTOR};${NO_SAME};${NO_DEPENDABOT};${NO_LINKED}" "$TMP/agent.txt" "$MALLORY" pusher \
   "exempting by the listed author email alone, case 43 is green, so the impersonation is red because GitHub authenticated someone else" \
   "a check that exempts by the listed author email alone is still red on case 43"
 capture "$TMP/mutant-byemail/Scripts/check_dco.sh" "$TMP/spoof-opener.txt" "$MALLORY" "$LIST"
@@ -900,6 +908,9 @@ fi
 exempt_mutant same "$NO_SAME" "$TMP/agent.txt" "$DEPENDABOT_ACTOR" pusher \
   "without the comparison of the author with the authenticated account, case 43b is green, so it is red because another identity pushed" \
   "a check that takes any listed pusher for any listed author is still red on case 43b"
+exempt_mutant dependabot "$NO_DEPENDABOT" "$TMP/agent-pull.txt" "$AGENT" opener \
+  "with the old opener rule (any listed opener), case 43e is green, so it is red because only Dependabot is exempt in a pull request" \
+  "a check that exempts any listed opener is still red on case 43e"
 exempt_mutant listed "$NO_LISTED" "$TMP/unknown.txt" "$UNKNOWN" pusher \
   "without the list, case 44 is green, so it is red because the identity is not listed" \
   "a check that exempts any bot that pushed its own commit is still red on case 44"
@@ -1061,5 +1072,5 @@ if selftest_lib_mutant ./Scripts/dco_push_check.sh ./Scripts/lib_dco_api.sh "$TM
     "the GitHub API call for the pull requests of commit d1d1d1d1d1d1 failed: unexpected end of JSON input"
 fi
 
-selftest_end "the DCO check does not hold every commit to a Signed-off-by trailer from its author, or exempts a commit on anything but a listed automation identity that GitHub authenticated as its pusher or its pull request's opener, or lets an automation identity pass by signing off, or does not judge a push as the push check says" \
-  "DCO check is green on commits signed off by their authors (any case, among other trailers, CRLF), red naming the unsigned commit alone, on no commit, on a Signed-off-by in the body, mid-line or as the subject, on a sign-off by someone else (no email printed), on no author email and on a malformed line, exits 2 on a missing file, reads stdin, exempts only the unsigned commits of a listed automation identity that GitHub authenticated as the pusher or the pull request's opener (never by a bot-looking email, for a User or no account, another opener or pusher, an unlisted identity, another id, or with a sign-off), is red on an impersonated agent and on a list changed in the same push, names the human commit alone in a mixed pull request or push, takes Dependabot's sign-off for its squash-merge author and no other pair, and its last-paragraph rule, email comparison and each condition of the exemption are what redden their cases, and the signer pair what greens case 22a"
+selftest_end "the DCO check does not hold every commit to a Signed-off-by trailer from its author, or exempts a commit on anything but a listed automation identity that GitHub authenticated as its pusher, or Dependabot as its pull request's opener, or lets an automation identity pass by signing off, or does not judge a push as the push check says" \
+  "DCO check is green on commits signed off by their authors (any case, among other trailers, CRLF), red naming the unsigned commit alone, on no commit, on a Signed-off-by in the body, mid-line or as the subject, on a sign-off by someone else (no email printed), on no author email and on a malformed line, exits 2 on a missing file, reads stdin, exempts only the unsigned commits of a listed automation identity that GitHub authenticated as the pusher, and in a pull request only Dependabot's in one it opened (never by a bot-looking email, for a User or no account, another opener or pusher, an unlisted identity, another id, or with a sign-off), is red on an impersonated agent and on a list changed in the same push, names the human commit alone in a mixed pull request or push, takes Dependabot's sign-off for its squash-merge author and no other pair, and its last-paragraph rule, email comparison and each condition of the exemption are what redden their cases, and the signer pair what greens case 22a"

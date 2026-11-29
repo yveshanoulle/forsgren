@@ -67,6 +67,12 @@
 #     be registered again, an id cannot);
 #   - GitHub authenticated that same account, id and login, as the one that
 #     pushed the commit to main or that opened the pull request;
+#   - in a pull request, that account is Dependabot, id and login both
+#     (forsgren#727: until an automation identity's commits can be signed
+#     and checked, its commits in a pull request carry the sign-off as a
+#     person's do; Dependabot, GitHub's own service, in a pull request it
+#     opened, is the one exception). A push to main keeps the rule above
+#     for every listed identity;
 #   - in a pull request, GitHub also linked the commit to that Bot account.
 # The second is the provenance, and the only fact here nobody can write: a
 # commit's author name and email are text its maker chooses, and GitHub
@@ -77,8 +83,8 @@
 # opens a pull request with it, is the authenticated account, is not that
 # identity, and the commit is not exempt.
 # What this cannot see: who pushed a commit into a pull request's branch.
-# Only the listed account and people with write access can push to the
-# branch of a pull request that account opened, as before forsgren#725.
+# Only Dependabot and people with write access can push to the
+# branch of a pull request Dependabot opened, as before forsgren#725.
 #
 # An automation identity never passes by signing off:
 #   - an exempt commit that carries a Signed-off-by is red: the identity
@@ -127,6 +133,13 @@ BOT_NOREPLY='[bot]@users.noreply.github.com'
 # records for a Dependabot squash merge, and Dependabot's own sign-off line.
 SIGNER_PAIR_AUTHOR='49699333+dependabot[bot]@users.noreply.github.com'
 SIGNER_PAIR_SIGNOFF='Signed-off-by: dependabot[bot] <support@github.com>'
+
+# Dependabot, the one identity exempt in a pull request, and only in one it
+# opened (forsgren#727): its numeric account id and its login, both, as the
+# list names it, compared as the noreply address the two make.
+DEPENDABOT_ID='49699333'
+DEPENDABOT_LOGIN='dependabot[bot]'
+DEPENDABOT_NOREPLY="${DEPENDABOT_ID}+${DEPENDABOT_LOGIN}@users.noreply.github.com"
 
 case "$ROLE" in
   opener) BROUGHT="which opened this pull request" ;;
@@ -182,6 +195,7 @@ exempt_identity() {
   [ -n "$actor_email" ] || return 1
   grep -qxF -- "$email" <<< "$listed_emails" || return 1
   [ "$email" = "$actor_email" ] || return 1
+  [ "$ROLE" = "pusher" ] || [ "$actor_email" = "$DEPENDABOT_NOREPLY" ] || return 1
   [ "$ROLE" = "pusher" ] || [ "$account" = "Bot:${actor_login}" ] || return 1
 }
 
@@ -282,7 +296,7 @@ while IFS= read -r row || [ -n "$row" ]; do
     findings=$((findings + 1))
     continue
   fi
-  NOT_EXEMPT="its author is an automation identity that is not exempt here: only one listed in .github/dco-exempt-identities.conf that GitHub authenticated as the pusher, or as the pull request's opener, is (CONTRIBUTING.md, Automation identities)"
+  NOT_EXEMPT="its author is an automation identity that is not exempt here: only one listed in .github/dco-exempt-identities.conf that GitHub authenticated as the pusher to main is, and in a pull request only Dependabot, in a pull request it opened (CONTRIBUTING.md, Automation identities)"
   case "$(printf '%s\n' "$message" | trailer_block verdict "$email")" in
     signed)
       # An automation identity never passes by signing off. The mutation

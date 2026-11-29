@@ -349,17 +349,27 @@ account. The check therefore exempts a commit only when all of these hold:
 - its author is a listed identity (the noreply address GitHub gives that
   account, `<id>+<login>@users.noreply.github.com`);
 - GitHub itself authenticated that same account as the one that brought
-  the commit: the account that **pushed** it to `main`, or the account that
-  **opened** the pull request. That is the push event's sender and the
-  pull request's opener as GitHub reports them, which takes the GitHub
-  App's own key and is nothing a commit can say about itself;
-- in a pull request, GitHub also links the commit to that account.
+  the commit: the account that **pushed** it to `main`. That is the push
+  event's sender as GitHub reports it, which takes the GitHub App's own key
+  and is nothing a commit can say about itself;
+- in a pull request, only **Dependabot** is exempt, and only in a pull
+  request Dependabot itself **opened** (the pull request's opener as GitHub
+  reports it, Dependabot's account id and login both), with GitHub linking
+  the commit to Dependabot's account.
+
+Every other automation identity's commit in a pull request is held to the
+rule a person's commit is: until automation commits can be signed and
+checked, a pull request is no place for an unsigned automation commit. A
+registered identity that is not Dependabot is exempt only on its own direct
+pushes to `main`.
 
 Everything else fails closed, and the check is red:
 
 - a commit that names a listed identity as its author but was pushed by
   someone else, or sits in a pull request someone else opened: an
   impersonation, red whether it is signed off or not;
+- a listed identity's unsigned commit in a pull request, even one that
+  identity opened, unless the identity is Dependabot;
 - a commit by a bot account that is not listed, signed off or not;
 - a listed identity's own commit that carries a `Signed-off-by`. One line
   is left alone: `Signed-off-by: dependabot[bot] <support@github.com>`,
@@ -368,8 +378,8 @@ Everything else fails closed, and the check is red:
 - a list with a line the check cannot read.
 
 One thing the check cannot see is who pushed a commit into the branch of a
-pull request. Only the listed account and people with write access to this
-repository can push to the branch of a pull request that account opened.
+pull request. Only Dependabot and people with write access to this
+repository can push to the branch of a pull request Dependabot opened.
 
 The list is protected in three ways. The check never reads it from the
 change it judges: a pull request is judged with the list of its base
