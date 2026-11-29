@@ -108,6 +108,17 @@
 #  43e. the agent's own commit in a pull request the
 #       agent opened: only Dependabot is exempt in a
 #       pull request, in its own (forsgren#727)       -> red
+#  50. the same commit, signed by GitHub for the agent
+#      (forsgren#728: valid, wasSignedByGitHub, signer
+#      web-flow, author linked to the agent's id)     -> green, exempt
+#  50b-g. unsigned, signed by another account's key,
+#      GitHub-signed for another author, an invalid
+#      signature, another commit's signature, a
+#      person opened the pull request                 -> red
+#  50h-j. a malformed signatures line -> red; a sign-off on it -> red; a
+#      push keeps its rule -> green
+#  51. Scripts/dco_pr_signatures.sh: gh stubbed, its --jq run on a made-up
+#      GraphQL answer, its lines read by the check
 #  44. an identity that is not in the list pushed its
 #      own commit, unsigned or signed off             -> red
 #  44c. the agent's login under another account id    -> red
@@ -128,7 +139,8 @@
 # author email alone (43 and 17 green), without the pusher comparison (43b),
 # without the list (44), with any listed opener in a pull request, not
 # only Dependabot (43e), without the linked account (15), without the
-# actor (10b), with a sign-off allowed on an exempt commit (45) or on an
+# actor (10b), without each condition of the GitHub signature (50b to 50e,
+# forsgren#728), with a sign-off allowed on an exempt commit (45) or on an
 # unlisted bot's (43c), and with the list read from the pushed tree (48b).
 # One mutation proof per condition (the DCO run's success, merged, this
 # repository, membership, committer, verification, second parent, committer
@@ -699,6 +711,48 @@ want_red "43d. impersonation in a pull request a person opened, the commit linke
 capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener
 want_red "43e. a listed identity that is not Dependabot opened a pull request with its own unsigned commit" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
 
+# 50 (forsgren#728): in a pull request a listed identity that is not
+# Dependabot is exempt again, but only on a commit GitHub signed for it: the
+# signatures file (Scripts/dco_pr_signatures.sh, the fifth argument) says
+# the signature is valid, made by GitHub's web-flow key (wasSignedByGitHub,
+# signer web-flow, id 19864447), and GitHub linked the commit's author to
+# the listed account, login and id. "Verified" alone is not enough.
+# sig <sha> <isValid> <state> <wasSignedByGitHub> <signer> <author>: one line.
+sig() {
+  printf '%s %s %s %s %s %s\n' "$@"
+}
+WEBFLOW="web-flow:19864447"
+AGENT_ACCOUNT="example-agent[bot]:4242"
+sig 434343434343dddd true VALID true "$WEBFLOW" "$AGENT_ACCOUNT" > "$TMP/sig-github.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-github.txt"
+want_green "50. the listed agent's own commit, signed by GitHub for it, in a pull request it opened" "commit 434343434343 (${AGENT_SUBJECT}) is exempt: authored by the registered automation identity example-agent[bot], which opened this pull request, on a commit GitHub signed for it"
+sig 434343434343dddd false UNSIGNED false "-:-" "$AGENT_ACCOUNT" > "$TMP/sig-unsigned.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-unsigned.txt"
+want_red "50b. the same commit unsigned (made in a checkout, pushed with the App's token)" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+sig 434343434343dddd true VALID false "mallory-example:99" "$AGENT_ACCOUNT" > "$TMP/sig-other.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-other.txt"
+want_red "50c. the same commit with a valid signature by another account's key" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+sig 434343434343dddd true VALID true "$WEBFLOW" "mallory-example:99" > "$TMP/sig-otherauthor.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-otherauthor.txt"
+want_red "50d. Verified, signed by GitHub, but for another author than the listed agent" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+sig 434343434343dddd false INVALID true "$WEBFLOW" "$AGENT_ACCOUNT" > "$TMP/sig-invalid.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-invalid.txt"
+want_red "50e. GitHub's key named, but the signature is not valid" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+sig 444444444444ffff true VALID true "$WEBFLOW" "$AGENT_ACCOUNT" > "$TMP/sig-othersha.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-othersha.txt"
+want_red "50f. a GitHub signature for the agent, but on another commit" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+capture "$CHECK" "$TMP/agent-pull.txt" "$MALLORY" "$LIST" opener "$TMP/sig-github.txt"
+want_red "50g. the agent's GitHub-signed commit in a pull request a person opened" "commit 434343434343 (${AGENT_SUBJECT}) has no Signed-off-by trailer, and ${NOT_EXEMPT}"
+printf 'not a signature line\n' > "$TMP/sig-malformed.txt"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$TMP/sig-malformed.txt"
+want_red "50h. a signatures file with a line in another shape" "line 1 of the signatures file is not"
+commit 434343434343eeee "$AGENT_EMAIL" "$AGENT_SIGNED" "Bot:example-agent[bot]" > "$TMP/agent-pull-signedoff.txt"
+sig 434343434343eeee true VALID true "$WEBFLOW" "$AGENT_ACCOUNT" > "$TMP/sig-signedoff.txt"
+capture "$CHECK" "$TMP/agent-pull-signedoff.txt" "$AGENT" "$LIST" opener "$TMP/sig-signedoff.txt"
+want_red "50i. the agent's GitHub-signed commit that carries a Signed-off-by" "is by the automation identity example-agent[bot] and carries a Signed-off-by trailer"
+capture "$CHECK" "$TMP/agent-pull.txt" "$AGENT" "$LIST" pusher "$TMP/sig-unsigned.txt"
+want_green "50j. a push to main keeps its rule: the agent's own unsigned push needs no signature" "is exempt: authored by the registered automation identity example-agent[bot], which pushed it"
+
 UNKNOWN="Bot:unknown-agent[bot]:777"
 UNKNOWN_EMAIL="777+unknown-agent[bot]@users.noreply.github.com"
 commit 444444444444aaaa "$UNKNOWN_EMAIL" "$AGENT_MSG" > "$TMP/unknown.txt"
@@ -893,7 +947,7 @@ exempt_mutant() {
 NO_ACTOR='s/^  \[ -n "[$]actor_email" \] || return 1$/  :/'
 NO_LISTED='s/^  grep -qxF -- "[$]email" <<< "[$]listed_emails" || return 1$/  :/'
 NO_SAME='s/^  \[ "[$]email" = "[$]actor_email" \] || return 1$/  :/'
-NO_DEPENDABOT='s/^  \[ "[$]ROLE" = "pusher" \] || \[ "[$]actor_email" = "[$]DEPENDABOT_NOREPLY" \] || return 1$/  :/'
+NO_DEPENDABOT='s/^  \[ "[$]ROLE" = "pusher" \] || \[ "[$]actor_email" = "[$]DEPENDABOT_NOREPLY" \] || signed_for_actor || return 1$/  :/'
 NO_LINKED='s/^  \[ "[$]ROLE" = "pusher" \] || \[ "[$]account" = "Bot:[$]{actor_login}" \] || return 1$/  :/'
 
 exempt_mutant byemail "${NO_ACTOR};${NO_SAME};${NO_DEPENDABOT};${NO_LINKED}" "$TMP/agent.txt" "$MALLORY" pusher \
@@ -911,6 +965,37 @@ exempt_mutant same "$NO_SAME" "$TMP/agent.txt" "$DEPENDABOT_ACTOR" pusher \
 exempt_mutant dependabot "$NO_DEPENDABOT" "$TMP/agent-pull.txt" "$AGENT" opener \
   "with the old opener rule (any listed opener), case 43e is green, so it is red because only Dependabot is exempt in a pull request" \
   "a check that exempts any listed opener is still red on case 43e"
+# forsgren#728: one mutant per condition of signed_for_actor. Each runs the
+# pull request case its condition reddens, with that case's signatures.
+# sig_mutant <name> <sed expression> <signatures file> <ok text> <fail text>
+sig_mutant() {
+  local mutant="$TMP/mutant-$1/Scripts/check_dco.sh"
+  if selftest_mutant "$CHECK" "$mutant" "$2"; then
+    capture "$mutant" "$TMP/agent-pull.txt" "$AGENT" "$LIST" opener "$3"
+    if [[ "$RC" -eq 0 ]]; then
+      echo "  ok: mutation proof: $4"
+    else
+      fail "mutation proof: $5 (exit ${RC}) — the case is red for another reason. Output: ${OUT}"
+    fi
+  fi
+}
+SIG_ANY='s/^  \[ -n "[$]line" \] || return 1$/  return 0/'
+SIG_NO_VALID='s/^  \[ "[$]valid" = "true" \] || return 1$/  :/;s/^  \[ "[$]state" = "VALID" \] || return 1$/  :/'
+SIG_NO_GITHUB='s/^  \[ "[$]bygithub" = "true" \] || return 1$/  :/;s/^  \[ "[$]signer" = "[$]GITHUB_SIGNER" \] || return 1$/  :/'
+SIG_NO_AUTHOR='s/^  \[ "[$]author" = "[$]{actor_login}:[$]{actor_id}" \] || return 1$/  :/'
+sig_mutant sigany "$SIG_ANY" "$TMP/sig-unsigned.txt" \
+  "taking any commit with a signatures line for signed, case 50b is green, so the unsigned commit is red because it is unsigned" \
+  "a check that takes any listed commit as signed is still red on case 50b"
+sig_mutant signoother "$SIG_NO_GITHUB" "$TMP/sig-other.txt" \
+  "without wasSignedByGitHub and the web-flow signer, case 50c is green, so it is red because another account's key signed it" \
+  "a check that takes any valid signature is still red on case 50c"
+sig_mutant sigauthor "$SIG_NO_AUTHOR" "$TMP/sig-otherauthor.txt" \
+  "without the tie of the author to the listed account, case 50d is green, so it is red because GitHub signed it for another author" \
+  "a check that takes any GitHub signature is still red on case 50d"
+sig_mutant sigvalid "$SIG_NO_VALID" "$TMP/sig-invalid.txt" \
+  "without isValid and the VALID state, case 50e is green, so it is red because the signature does not verify" \
+  "a check that takes an invalid GitHub signature is still red on case 50e"
+
 exempt_mutant listed "$NO_LISTED" "$TMP/unknown.txt" "$UNKNOWN" pusher \
   "without the list, case 44 is green, so it is red because the identity is not listed" \
   "a check that exempts any bot that pushed its own commit is still red on case 44"
@@ -1072,5 +1157,58 @@ if selftest_lib_mutant ./Scripts/dco_push_check.sh ./Scripts/lib_dco_api.sh "$TM
     "the GitHub API call for the pull requests of commit d1d1d1d1d1d1 failed: unexpected end of JSON input"
 fi
 
+# --- Scripts/dco_pr_signatures.sh (forsgren#728): gh, stubbed, is asked for
+# the pull request's commits through GraphQL, paginated; the stub runs the
+# script's own --jq on a made-up answer with jq, so the expression is
+# exercised offline: a commit GitHub signed, an unsigned one with an author
+# GitHub linked to no account, and one signed by a person's own key.
+SSTUB="$TMP/sig-stub"
+mkdir -p "$SSTUB"
+cat > "$SSTUB/gh" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${GH_ARGS_FILE}"
+expr="."
+while [ $# -gt 0 ]; do
+  [ "$1" = "--jq" ] && { shift; expr="$1"; }
+  shift
+done
+jq -r "$expr" "${GH_ANSWER}"
+STUBEOF
+chmod +x "$SSTUB/gh"
+cat > "$TMP/sig-answer.json" <<'JSONEOF'
+{"data":{"repository":{"pullRequest":{"commits":{"pageInfo":{"hasNextPage":false,"endCursor":"x"},"nodes":[
+{"commit":{"oid":"aaaa1111aaaa1111","author":{"user":{"login":"example-agent[bot]","databaseId":4242}},"signature":{"isValid":true,"state":"VALID","wasSignedByGitHub":true,"signer":{"login":"web-flow","databaseId":19864447}}}},
+{"commit":{"oid":"bbbb2222bbbb2222","author":{"user":null},"signature":null}},
+{"commit":{"oid":"cccc3333cccc3333","author":{"user":{"login":"ada-example","databaseId":7}},"signature":{"isValid":true,"state":"VALID","wasSignedByGitHub":false,"signer":{"login":"ada-example","databaseId":7}}}}
+]}}}}}
+JSONEOF
+sig_list() {
+  rm -f "$TMP/sig_args"
+  DCO_GH="$SSTUB/gh" GH_ARGS_FILE="$TMP/sig_args" GH_ANSWER="$TMP/sig-answer.json" DCO_RETRY_PAUSE=0 ./Scripts/dco_pr_signatures.sh "$@"
+}
+SIG_WANT=$'aaaa1111aaaa1111 true VALID true web-flow:19864447 example-agent[bot]:4242\nbbbb2222bbbb2222 false UNSIGNED false -:- -:-\ncccc3333cccc3333 true VALID false ada-example:7 ada-example:7'
+SIG_GOT="$(sig_list acme/app 7 2>&1)" || true
+if [[ "$SIG_GOT" == "$SIG_WANT" ]]; then
+  echo "  ok: 51. the signatures listing writes one line per commit in check_dco.sh's shape"
+else
+  fail "51. the signatures listing wrote: ${SIG_GOT}"
+fi
+SIG_ARGS="$(tr '\n' ' ' < "$TMP/sig_args" 2>/dev/null)" || true
+if [[ "$SIG_ARGS" =~ ^api\ graphql\ --paginate\ .*-F\ owner=acme\ -F\ name=app\ -F\ number=7\ --jq ]]; then
+  echo "  ok: 51. gh was asked through GraphQL, paginated, for acme/app's pull request 7"
+else
+  fail "51. gh was not asked for the pull request's signatures. Arguments: $(cat "$TMP/sig_args" 2>/dev/null)"
+fi
+printf '%s\n' "$SIG_GOT" > "$TMP/sig-listed.txt"
+{
+  commit aaaa1111aaaa1111 "$AGENT_EMAIL" "$AGENT_MSG" "Bot:example-agent[bot]"
+  commit bbbb2222bbbb2222 ada@example.org "$SIGNED_A"
+  commit cccc3333cccc3333 ada@example.org "$SIGNED_A" "User:ada-example"
+} > "$TMP/sig-listed-commits.txt"
+capture "$CHECK" "$TMP/sig-listed-commits.txt" "$AGENT" "$LIST" opener "$TMP/sig-listed.txt"
+want_green "51b. the listing's lines are what the check reads" "1 by a registered automation identity that GitHub authenticated, exempt"
+capture sig_list acme/app
+want_red "51c. a wrong call is an error" "usage"
+
 selftest_end "the DCO check does not hold every commit to a Signed-off-by trailer from its author, or exempts a commit on anything but a listed automation identity that GitHub authenticated as its pusher, or Dependabot as its pull request's opener, or lets an automation identity pass by signing off, or does not judge a push as the push check says" \
-  "DCO check is green on commits signed off by their authors (any case, among other trailers, CRLF), red naming the unsigned commit alone, on no commit, on a Signed-off-by in the body, mid-line or as the subject, on a sign-off by someone else (no email printed), on no author email and on a malformed line, exits 2 on a missing file, reads stdin, exempts only the unsigned commits of a listed automation identity that GitHub authenticated as the pusher, and in a pull request only Dependabot's in one it opened (never by a bot-looking email, for a User or no account, another opener or pusher, an unlisted identity, another id, or with a sign-off), is red on an impersonated agent and on a list changed in the same push, names the human commit alone in a mixed pull request or push, takes Dependabot's sign-off for its squash-merge author and no other pair, and its last-paragraph rule, email comparison and each condition of the exemption are what redden their cases, and the signer pair what greens case 22a"
+  "DCO check is green on commits signed off by their authors (any case, among other trailers, CRLF), red naming the unsigned commit alone, on no commit, on a Signed-off-by in the body, mid-line or as the subject, on a sign-off by someone else (no email printed), on no author email and on a malformed line, exits 2 on a missing file, reads stdin, exempts only the unsigned commits of a listed automation identity that GitHub authenticated as the pusher, and in a pull request only Dependabot's in one it opened or a listed identity's own commit GitHub signed for it in one it opened (never by a bot-looking email, for a User or no account, another opener or pusher, an unlisted identity, another id, or with a sign-off), is red on an impersonated agent and on a list changed in the same push, names the human commit alone in a mixed pull request or push, takes Dependabot's sign-off for its squash-merge author and no other pair, and its last-paragraph rule, email comparison and each condition of the exemption are what redden their cases, and the signer pair what greens case 22a"

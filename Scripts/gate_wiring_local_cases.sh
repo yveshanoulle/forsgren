@@ -587,6 +587,18 @@ the Lint gates job would have no way to install a tool"
       return 0
       ;;
 
+    # HELPER OF THE DCO CHECK, not a gate (forsgren#728): lists the
+    # signatures of a pull request's commits through gh's GraphQL.
+    # Scripts/test_check_dco.sh, an order-file row, is its test and must
+    # still run it; dco.yml runs it on a pull request.
+    dco_pr_signatures.sh)
+      runs_script "Scripts/test_check_dco.sh" "$base" \
+        || fail "${base} lists a pull request's signatures and Scripts/test_check_dco.sh never runs it — the listing would be unproven"
+      runs_script "$DCO_WF" "$base" \
+        || fail "${base} lists a pull request's signatures and ${DCO_WF} never invokes it — a listed identity's signed commit would never be exempt"
+      return 0
+      ;;
+
     # HELPER OF THE DCO CHECK, not a gate (forsgren#81): lists the commits of
     # a push in check_dco.sh's input shape. Scripts/test_check_dco.sh, an
     # order-file row, is its test and must still run it; dco.yml runs it on

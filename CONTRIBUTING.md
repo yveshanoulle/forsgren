@@ -352,24 +352,34 @@ account. The check therefore exempts a commit only when all of these hold:
   the commit: the account that **pushed** it to `main`. That is the push
   event's sender as GitHub reports it, which takes the GitHub App's own key
   and is nothing a commit can say about itself;
-- in a pull request, only **Dependabot** is exempt, and only in a pull
-  request Dependabot itself **opened** (the pull request's opener as GitHub
-  reports it, Dependabot's account id and login both), with GitHub linking
-  the commit to Dependabot's account.
+- in a pull request, the identity **opened** it (the pull request's opener
+  as GitHub reports it, id and login both), GitHub links the commit to its
+  account, and either the identity is **Dependabot**, or the commit carries
+  **a signature GitHub made for that identity**.
 
-Every other automation identity's commit in a pull request is held to the
-rule a person's commit is: until automation commits can be signed and
-checked, a pull request is no place for an unsigned automation commit. A
-registered identity that is not Dependabot is exempt only on its own direct
-pushes to `main`.
+A signature GitHub made for the identity means all of this, as GitHub's
+GraphQL API reports the commit: the signature is valid (`isValid`, state
+`VALID`), GitHub made it (`wasSignedByGitHub`, the signer being `web-flow`,
+GitHub's signing account, by login and id), and GitHub linked the commit's
+author to the listed account, login and id. GitHub signs a commit for a
+GitHub App's bot only when the App creates it through the API with its own
+installation token and no author, committer or signature of its own
+choosing. A commit the identity makes in a checkout and pushes with the
+same token is unsigned, and is held to the rule a person's commit is.
+GitHub's "Verified" mark alone is not enough: a person's own key verifies
+too, and GitHub signs every person's edit on its website, so the check asks
+who made the signature and for whom. On its own direct pushes to `main` a
+registered identity needs no signature.
 
 Everything else fails closed, and the check is red:
 
 - a commit that names a listed identity as its author but was pushed by
   someone else, or sits in a pull request someone else opened: an
   impersonation, red whether it is signed off or not;
-- a listed identity's unsigned commit in a pull request, even one that
-  identity opened, unless the identity is Dependabot;
+- a listed identity's commit in a pull request, even one that identity
+  opened, without a signature GitHub made for it (unsigned, signed with
+  another key, or signed by GitHub for another author), unless the identity
+  is Dependabot;
 - a commit by a bot account that is not listed, signed off or not;
 - a listed identity's own commit that carries a `Signed-off-by`. One line
   is left alone: `Signed-off-by: dependabot[bot] <support@github.com>`,

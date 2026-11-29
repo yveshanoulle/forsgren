@@ -31,7 +31,12 @@
 # was BEFORE the change judged (the workflow hands over the base commit's
 # file for a pull request, and Scripts/dco_push_check.sh the file of the
 # commit main was at for a push). With no account, an account without its
-# id, no list or a list that is not there, no commit is exempt.
+# id, no list or a list that is not there, no commit is exempt. The fifth,
+# in a pull request, is the signatures of its commits
+# (Scripts/dco_pr_signatures.sh, forsgren#728), one line per commit:
+#   <sha> <isValid> <state> <wasSignedByGitHub> <signer login>:<id> <author login>:<id>
+# Without it, or with a file that is not there, no commit is signed for
+# anyone; a line in another shape is red for every commit.
 #
 # THE RULE, per commit:
 #   - its trailers are its LAST paragraph (after the last blank line, once
@@ -68,11 +73,19 @@
 #   - GitHub authenticated that same account, id and login, as the one that
 #     pushed the commit to main or that opened the pull request;
 #   - in a pull request, that account is Dependabot, id and login both
-#     (forsgren#727: until an automation identity's commits can be signed
-#     and checked, its commits in a pull request carry the sign-off as a
-#     person's do; Dependabot, GitHub's own service, in a pull request it
-#     opened, is the one exception). A push to main keeps the rule above
-#     for every listed identity;
+#     (forsgren#727: Dependabot, GitHub's own service, in a pull request it
+#     opened), or the commit is one GitHub signed for that account
+#     (forsgren#728): its signature is valid (isValid, state VALID), GitHub
+#     made it (wasSignedByGitHub, and the signer is web-flow, GitHub's
+#     signing account, by login and id), and GitHub linked the commit's
+#     author to that same account, login and id. GitHub signs a commit for
+#     an App's bot only when the App makes it through the API with its own
+#     token and no author, committer or signature of its own choosing; a
+#     commit made in a checkout and pushed with that token is unsigned, and
+#     a signature by anyone else's key is no GitHub signature. "Verified"
+#     alone is not enough: a person's own key verifies too, and GitHub signs
+#     every person's web edit. A push to main keeps the rule above for
+#     every listed identity;
 #   - in a pull request, GitHub also linked the commit to that Bot account.
 # The second is the provenance, and the only fact here nobody can write: a
 # commit's author name and email are text its maker chooses, and GitHub
@@ -106,7 +119,7 @@
 # The FAIL lines name the short sha, the subject as written, and why; they
 # never print the author's email or the sign-off's.
 #
-# Usage: Scripts/check_dco.sh [commits-file [account [list [opener|pusher]]]]
+# Usage: Scripts/check_dco.sh [commits-file [account [list [opener|pusher [signatures]]]]]
 #   commits-file: default, or -, stdin; account: <type>:<login>[:<id>]
 # Exit: 0 every commit signed off or exempt, 1 a finding, a malformed line,
 # a malformed account, role or list, or no commit, 2 the input file missing.
@@ -120,6 +133,7 @@ INPUT="${1:--}"
 ACTOR_ARG="${2:-}"
 LIST="${3:-}"
 ROLE="${4:-opener}"
+SIGNATURES="${5:-}"
 
 # An account: <type>:<login>, and :<id> when GitHub authenticated it. A login
 # is letters, digits and hyphens; a GitHub App's bot account adds [bot],
@@ -141,6 +155,13 @@ DEPENDABOT_ID='49699333'
 DEPENDABOT_LOGIN='dependabot[bot]'
 DEPENDABOT_NOREPLY="${DEPENDABOT_ID}+${DEPENDABOT_LOGIN}@users.noreply.github.com"
 
+# GitHub's signing account (forsgren#728): the signer GraphQL names on a
+# commit GitHub signed with its web-flow key, login and numeric id.
+GITHUB_SIGNER='web-flow:19864447'
+# A line of the signatures file (Scripts/dco_pr_signatures.sh).
+SIG_ACCOUNT='(-|[A-Za-z0-9-]+(\[bot\])?):(-|[0-9]+)'
+SIG_LINE="^[0-9a-f]{7,64} (true|false) [A-Z_]+ (true|false) ${SIG_ACCOUNT} ${SIG_ACCOUNT}\$"
+
 case "$ROLE" in
   opener) BROUGHT="which opened this pull request" ;;
   pusher) BROUGHT="which pushed it" ;;
@@ -153,6 +174,7 @@ esac
 # The account GitHub authenticated. actor_email is the noreply address of
 # that account when it is a Bot with its id, else empty: nobody is exempt.
 actor_login="-"
+actor_id=""
 actor_email=""
 if [ -n "$ACTOR_ARG" ]; then
   if ! [[ "$ACTOR_ARG" =~ $ACCOUNT ]]; then
@@ -161,7 +183,8 @@ if [ -n "$ACTOR_ARG" ]; then
   fi
   actor_login="${BASH_REMATCH[2]}"
   if [ "${BASH_REMATCH[1]}" = "Bot" ] && [ -n "${BASH_REMATCH[5]}" ]; then
-    actor_email="${BASH_REMATCH[5]}+${actor_login}@users.noreply.github.com"
+    actor_id="${BASH_REMATCH[5]}"
+    actor_email="${actor_id}+${actor_login}@users.noreply.github.com"
   fi
 fi
 
@@ -188,6 +211,38 @@ if [ -n "$LIST" ] && [ -f "$LIST" ]; then
   done < "$LIST"
 fi
 
+# The signatures (forsgren#728): one line per commit. A file that is not
+# there signs nothing; a line in another shape is red for every commit.
+signatures=""
+if [ -n "$SIGNATURES" ] && [ -f "$SIGNATURES" ]; then
+  signo=0
+  while IFS= read -r sigline || [ -n "$sigline" ]; do
+    signo=$((signo + 1))
+    sigline="${sigline%$'\r'}"
+    [ -n "$sigline" ] || continue
+    if ! [[ "$sigline" =~ $SIG_LINE ]]; then
+      echo "❌ FAIL: DCO: line ${signo} of the signatures file is not <sha> <isValid> <state> <wasSignedByGitHub> <signer>:<id> <author>:<id> — no commit can be judged against signatures that cannot be read"
+      exit 1
+    fi
+    signatures="${signatures}${sigline}"$'\n'
+  done < "$SIGNATURES"
+fi
+
+# signed_for_actor: GitHub signed the commit in $sha for the authenticated
+# account (THE ONE EXEMPTION above). One condition per line; the mutation
+# proofs in Scripts/test_check_dco.sh rewrite each by its exact text.
+signed_for_actor() {
+  local line valid state bygithub signer author
+  line="$(awk -v sha="$sha" '$1 == sha { print; exit }' <<< "$signatures")"
+  [ -n "$line" ] || return 1
+  read -r _ valid state bygithub signer author <<< "$line"
+  [ "$valid" = "true" ] || return 1
+  [ "$state" = "VALID" ] || return 1
+  [ "$bygithub" = "true" ] || return 1
+  [ "$signer" = "$GITHUB_SIGNER" ] || return 1
+  [ "$author" = "${actor_login}:${actor_id}" ] || return 1
+}
+
 # exempt_identity: the commit in $email and $account is an exempt automation
 # identity's (THE ONE EXEMPTION above). One condition per line; the mutation
 # proofs in Scripts/test_check_dco.sh rewrite each by its exact text.
@@ -195,7 +250,7 @@ exempt_identity() {
   [ -n "$actor_email" ] || return 1
   grep -qxF -- "$email" <<< "$listed_emails" || return 1
   [ "$email" = "$actor_email" ] || return 1
-  [ "$ROLE" = "pusher" ] || [ "$actor_email" = "$DEPENDABOT_NOREPLY" ] || return 1
+  [ "$ROLE" = "pusher" ] || [ "$actor_email" = "$DEPENDABOT_NOREPLY" ] || signed_for_actor || return 1
   [ "$ROLE" = "pusher" ] || [ "$account" = "Bot:${actor_login}" ] || return 1
 }
 
@@ -287,7 +342,11 @@ while IFS= read -r row || [ -n "$row" ]; do
       findings=$((findings + 1))
       continue
     fi
-    echo "ℹ️  DCO: commit ${short} (${subject}) is exempt: authored by the registered automation identity ${actor_login}, ${BROUGHT}"
+    how=""
+    if [ "$ROLE" = "opener" ] && [ "$actor_email" != "$DEPENDABOT_NOREPLY" ]; then
+      how=", on a commit GitHub signed for it"
+    fi
+    echo "ℹ️  DCO: commit ${short} (${subject}) is exempt: authored by the registered automation identity ${actor_login}, ${BROUGHT}${how}"
     exempt=$((exempt + 1))
     continue
   fi
@@ -296,7 +355,7 @@ while IFS= read -r row || [ -n "$row" ]; do
     findings=$((findings + 1))
     continue
   fi
-  NOT_EXEMPT="its author is an automation identity that is not exempt here: only one listed in .github/dco-exempt-identities.conf that GitHub authenticated as the pusher to main is, and in a pull request only Dependabot, in a pull request it opened (CONTRIBUTING.md, Automation identities)"
+  NOT_EXEMPT="its author is an automation identity that is not exempt here: only one listed in .github/dco-exempt-identities.conf that GitHub authenticated as the pusher to main is, and in a pull request only Dependabot, in a pull request it opened, or a listed identity on its own commit GitHub signed for it, in a pull request it opened (CONTRIBUTING.md, Automation identities)"
   case "$(printf '%s\n' "$message" | trailer_block verdict "$email")" in
     signed)
       # An automation identity never passes by signing off. The mutation

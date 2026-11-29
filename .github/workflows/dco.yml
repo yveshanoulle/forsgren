@@ -10,7 +10,8 @@
 # .github/dco-exempt-identities.conf that GitHub authenticated as the one
 # that pushed to main, never a commit's author name or email. In a pull
 # request only Dependabot is exempt, and only in one it opened
-# (forsgren#727). Such a commit carries no sign-off: an exemption, not a
+# (forsgren#727), and another listed identity only on its own commit
+# GitHub signed for it, in one it opened (forsgren#728). Such a commit carries no sign-off: an exemption, not a
 # certification. Scripts/check_dco.sh decides, and
 # Scripts/test_check_dco.sh proves it in sfl and Quality on every run.
 # The list is never read from the change judged: a pull request gets the
@@ -81,6 +82,7 @@ jobs:
             Scripts/dco_push_check.sh
             Scripts/dco_push_commits.sh
             Scripts/dco_pr_commits.sh
+            Scripts/dco_pr_signatures.sh
             Scripts/lib_dco_api.sh
             .github/dco-exempt-identities.conf
           sparse-checkout-cone-mode: false
@@ -96,7 +98,13 @@ jobs:
       # returns at most 250 commits; a pull request longer than that is
       # checked on its first 250. A base commit from before forsgren#725 has
       # no list and the check of that time, which reads <type>:<login>: it
-      # judges the pull request by its own rule, as it would have then.
+      # judges the pull request by its own rule, as it would have then. The
+      # signatures of the commits (forsgren#728) come from
+      # Scripts/dco_pr_signatures.sh (GraphQL: valid, signed by GitHub, the
+      # signer and the author's account): a listed identity that is not
+      # Dependabot is exempt only on its own commit GitHub signed for it. A
+      # base commit from before forsgren#728 has no such script and its
+      # check reads no fifth argument: no signatures, its own rule.
       - name: Check every commit is signed off by its author
         if: ${{ github.event_name == 'pull_request' }}
         shell: bash
@@ -109,8 +117,13 @@ jobs:
           set -euo pipefail
           commits="${RUNNER_TEMP}/dco_commits.txt"
           ./Scripts/dco_pr_commits.sh "$REPO" "$PR_NUMBER" > "$commits"
+          signatures="${RUNNER_TEMP}/dco_signatures.txt"
+          : > "$signatures"
+          if [ -f Scripts/dco_pr_signatures.sh ]; then
+            ./Scripts/dco_pr_signatures.sh "$REPO" "$PR_NUMBER" > "$signatures"
+          fi
           if [ -f .github/dco-exempt-identities.conf ]; then
-            ./Scripts/check_dco.sh "$commits" "$PR_OPENER" .github/dco-exempt-identities.conf opener
+            ./Scripts/check_dco.sh "$commits" "$PR_OPENER" .github/dco-exempt-identities.conf opener "$signatures"
           else
             ./Scripts/check_dco.sh "$commits" "${PR_OPENER%:*}"
           fi

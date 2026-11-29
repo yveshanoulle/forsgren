@@ -743,7 +743,8 @@ the one that pushed to `main` (the push event's `sender`, the payload's, so
 a re-run by someone else changes nothing) or, for Dependabot alone (id and
 login both), as the one that opened the pull request (`pull_request.user`;
 forsgren#727: another listed identity's commits in a pull request carry the
-sign-off as a person's do), type, login and id passed through `env:`; in a
+sign-off as a person's do, unless GitHub signed them for it, forsgren#728,
+below), type, login and id passed through `env:`; in a
 pull request the commit must also be linked to that account. Never on the
 commit's author name or email alone, which anyone can write, nor on the
 linked account alone, which GitHub derives from that email: a person who
@@ -761,7 +762,38 @@ red when it cannot be read; a person's push reads no list and exempts
 nothing. The check cannot see who pushed a commit into a pull request's
 branch: the opener's branch takes write access to this repository.
 `.github/CODEOWNERS` names the maintainer for the list, the DCO scripts and
-the workflow; who may push to `main` is a repository setting. The job never checks out the pull request's code: it reads the
+the workflow; who may push to `main` is a repository setting.
+
+App commit signing (forsgren#728). Since then another listed identity's
+commit in a pull request it opened is exempt again, but only when GitHub
+signed it for that identity. GitHub signs a commit with its `web-flow` key
+when a GitHub App creates it through the API with its installation token
+and no author, committer or signature of its own; a commit made in a
+checkout and pushed with the same token is unsigned (the commits API says
+`verification.verified: false`, reason `unsigned`). The REST
+`commit.verification` object (`verified`, `reason`, `signature`,
+`payload`) does not name who signed: a person's own key gives `verified:
+true`, reason `valid` too, and so does every commit GitHub makes for a
+person's web edit. GraphQL does: `Commit.signature { isValid state
+wasSignedByGitHub signer { login databaseId } }`. On a Dependabot commit of
+this repository (b0c9429e, pull request #724) it reads `isValid: true`,
+`state: VALID`, `wasSignedByGitHub: true`, signer `web-flow` (id 19864447),
+and `Commit.author.user` is `dependabot[bot]` (id 49699333); the REST view
+of the same commit is `verified: true`, reason `valid`, committer
+`web-flow`. For a GitHub signature the signer is always `web-flow`, never
+the bot, so no single field names the bot: what ties the signature to it is
+`wasSignedByGitHub` with the `web-flow` signer AND the author linked to the
+listed account's id and login, since GitHub signs for an App only the
+commits that App's token creates with its own identity. The pull request
+job reads those fields with `Scripts/dco_pr_signatures.sh` (one GraphQL
+call through `Scripts/lib_dco_api.sh`, paginated, the job token being
+enough with `contents: read` and `pull-requests: read`) and passes them to
+`Scripts/check_dco.sh` as its fifth argument. What it cannot tell apart: a
+commit GitHub itself makes keeping a bot's authorship (a rebase merge on
+GitHub's website) is signed the same way; its content is still the bot's
+own commit.
+
+The job never checks out the pull request's code: it reads the
 commit list through the API (`gh api`, the pull request number passed
 through `env:`, never as `${{ }}` inside `run:`), and checks out only
 `Scripts/check_dco.sh`, its helpers and the list, at the pull request's
