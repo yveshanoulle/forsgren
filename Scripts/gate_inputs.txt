@@ -406,6 +406,7 @@ step summary isolation|in|Scripts/check_test_dupl.sh
 step summary isolation|in|Scripts/check_yamllint.sh
 step summary isolation|in|Scripts/check_zizmor.sh
 step summary isolation|in|Scripts/dco_pr_commits.sh
+step summary isolation|in|Scripts/dco_pr_signatures.sh
 step summary isolation|in|Scripts/dco_push_check.sh
 step summary isolation|in|Scripts/dependabot_pr_comment.sh
 step summary isolation|in|Scripts/dco_push_commits.sh
