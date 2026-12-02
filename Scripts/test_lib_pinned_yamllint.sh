@@ -95,7 +95,7 @@ run_lib() {
 
 case1() {
   local e="${TMP}/c1"
-  run_lib "$1" "$e" 'y=$(type -P yamllint); echo "$y"; "$y" x.yml'
+  run_lib "$1" "$e" "y=\$(type -P yamllint); echo \"\$y\"; \"\$y\" x.yml"
   [ "$RC" -eq 0 ] && [[ "$OUT" == *"${e}/yamllint-lock/1.38.0-"*"/bin/yamllint"* ]] \
     && [[ "$OUT" == *PINNED-YAMLLINT* ]] && [ -f "$(ls -d "${e}"/yamllint-lock/*/stamp)" ]
 }
@@ -125,7 +125,7 @@ case2b() {
 
 case3() {
   local e="${TMP}/c3"
-  run_lib "$1" "$e" 'y=$(type -P yamllint); echo "$y"; "$y" x.yml' PATH="${OTHER}:${PATH}"
+  run_lib "$1" "$e" "y=\$(type -P yamllint); echo \"\$y\"; \"\$y\" x.yml" PATH="${OTHER}:${PATH}"
   [ "$RC" -eq 0 ] && [[ "$OUT" == *PINNED-YAMLLINT* ]] && [[ "$OUT" != *BROKEN-OTHER* ]]
 }
 
