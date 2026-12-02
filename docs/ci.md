@@ -374,7 +374,9 @@ four tools from the builds pinned in `Scripts/linux_tool_pins.txt`, no Homebrew
 and no piped script. Each download's sha256 is compared with the pin before
 anything is unpacked, yamllint (Python) is installed with `pip install
 --require-hashes` from `Scripts/linux_yamllint_requirements.txt`, and every tool
-is run and must report the pinned version, since the image ships its own
+is run and must report the pinned version (`Scripts/check_yamllint.sh` then
+reuses that venv through `Scripts/lib_pinned_yamllint.sh`, which on a Mac builds
+the same pinned yamllint from `Scripts/darwin_yamllint_requirements.txt`), since the image ships its own
 shellcheck. The versions are the ones Homebrew installs on the Mac today
 (actionlint 1.7.12, shellcheck 0.11.0, yamllint 1.38.0, zizmor 1.31.1), so a
 finding on CI is the finding `./sfl.sh` shows; the checksums are actionlint's

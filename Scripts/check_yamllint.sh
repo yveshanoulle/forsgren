@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# canon: check_yamllint v2
+# canon: check_yamllint v3
 # Yamllint — every YAML file git tracks or will commit (tracked, or untracked
 # and not ignored: Scripts/lib_repo_files.sh). Config in .yamllint.yml.
 #
@@ -29,22 +29,29 @@
 # without, the derived list above, exactly as before. A listed path that is
 # not a file is red, named.
 #
+# yamllint comes from our own pinned, hashed lock (v3, the estate ruling of
+# agileRetroflection#212), never from Homebrew: Scripts/lib_pinned_yamllint.sh
+# finds or builds it and puts it first on PATH. A Homebrew yamllint is only
+# noted as ignored.
+#
 # Local invocation: ./Scripts/check_yamllint.sh [file...]
 
 set -euo pipefail
 
 # shellcheck source=Scripts/lib_repo_files.sh
 source "$(cd "$(dirname "$0")" && pwd)/lib_repo_files.sh"
+# shellcheck source=Scripts/lib_pinned_yamllint.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib_pinned_yamllint.sh"
 
 CONFIG="$(cd "$(dirname "$0")/.." && pwd)/.yamllint.yml"
 ROOT="${YAMLLINT_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$ROOT"
 
-export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
+pinned_yamllint_ensure
 
 if ! command -v yamllint >/dev/null 2>&1; then
-  echo "❌ FAIL: yamllint is not installed — this gate cannot run, and a gate that cannot run must not report a pass" >&2
-  echo "   brew install yamllint" >&2
+  echo "❌ FAIL: the pinned yamllint is not available — this gate cannot run, and a gate that cannot run must not report a pass" >&2
+  echo "   see Scripts/lib_pinned_yamllint.sh and docs/quality-gates.md (the lock is Scripts/darwin_yamllint_requirements.txt)" >&2
   exit 1
 fi
 

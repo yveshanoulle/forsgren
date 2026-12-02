@@ -52,7 +52,12 @@ jq
 shellcheck
 
 # Scripts/check_yamllint.sh (forsgren#1, ladder step 12): every tracked
-# .yml / .yaml file, under .yamllint.yml.
+# .yml / .yaml file, under .yamllint.yml. NOT TRUSTED FOR THE GATE: since
+# check_yamllint v3 the gate runs a yamllint from our own hashed lock
+# (Scripts/darwin_yamllint_requirements.txt, built on first use into
+# ~/.estate-tools by Scripts/lib_pinned_yamllint.sh), never this formula's. The
+# name stays listed only because Scripts/test_install_tools_linux.sh holds the
+# Linux lists to this one; the Homebrew copy is installed and ignored.
 yamllint
 
 # Scripts/check_actionlint.sh (forsgren#1, ladder step 18): every

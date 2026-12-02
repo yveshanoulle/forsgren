@@ -136,6 +136,10 @@ yamllint|Scripts/check_yamllint.sh|pre|
 zizmor self-test|Scripts/test_check_zizmor.sh|pre|
 zizmor|Scripts/check_zizmor.sh|pre|
 #! static-block-end
+# The helper self-test of the pinned yamllint (check_yamllint v3): the gate's
+# own self-test is in the static block, this one is outside it because the
+# block's rows are pinned (Scripts/test_sfl_static_block.sh).
+pinned yamllint self-test|Scripts/test_lib_pinned_yamllint.sh|pre|
 private-names secret sync self-test|Scripts/test_sync_private_names_secrets.sh|pre|
 private-names local file self-test|Scripts/test_ensure_private_names_file.sh|pre|
 #

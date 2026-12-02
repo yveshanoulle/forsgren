@@ -231,6 +231,7 @@ selftest_mac_2|self-tests failure issue self-test
 selftest_mac_2|git sandbox isolation scope self-test
 selftest_mac_2|git sandbox guard self-test
 selftest_mac_2|static block self-test
+selftest_mac_2|pinned yamllint self-test
 selftest_mac_2|commit messages self-test
 #
 # selftest_linux: the self-tests of the lint job (84 s) and of the workflows

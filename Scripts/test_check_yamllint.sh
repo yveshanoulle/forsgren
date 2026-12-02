@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# canon: test_check_yamllint v5
+# canon: test_check_yamllint v6
 # Scripts/test_check_yamllint.sh
 #
 # Fixture test for Scripts/check_yamllint.sh, in the shape of
@@ -26,11 +26,18 @@
 #   7. a file list: a broken file outside the list is not judged  -> exit 0;
 #      the broken file in the list is                             -> exit 1, named
 #   8. a listed path that is no file                              -> exit 1, named
+#   9. yamllint is the PINNED one (Scripts/lib_pinned_yamllint.sh, v3), from a
+#      fixture lock and wheel with no network; another yamllint earlier on
+#      PATH (a Homebrew one) is not run                           -> exit 0
+#  10. the lock missing                                           -> exit 1, named,
+#      and the other yamllint is no fallback
 # Mutation proofs (a weakened COPY of the gate must turn a red case green):
 #   A. the exit status swallowed: case 2
 #   B. discovery back to a fixed file: case 3 (nested .yaml)
 #   C. zero targets passing: case 5
 #   D. the file list ignored (the whole tree linted): case 7 turns red
+#   E. the pinned lookup dropped (PATH as it is): case 9 runs the other yamllint
+#   F. the pinned bin put last on PATH: case 9 runs the other yamllint
 
 set -uo pipefail
 
@@ -42,6 +49,10 @@ source "${ROOT}/Scripts/lib_git_sandbox.sh"
 source "${ROOT}/Scripts/lib_has.sh"
 # shellcheck source=Scripts/lib_tmp.sh
 source "${ROOT}/Scripts/lib_tmp.sh"
+# shellcheck source=Scripts/lib_sha256.sh
+source "${ROOT}/Scripts/lib_sha256.sh"
+# shellcheck source=Scripts/lib_fake_pinned_yamllint.sh
+source "${ROOT}/Scripts/lib_fake_pinned_yamllint.sh"
 SCRIPT_UNDER_TEST="${ROOT}/Scripts/check_yamllint.sh"
 
 # An inherited GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE (a hook, a wrapper)
@@ -226,14 +237,67 @@ else
   indent_out "$OUT"
 fi
 
+# copy_gate_support <mutant-dir>: what a gate copy sources and reads.
+copy_gate_support() {
+  cp "${ROOT}/Scripts/lib_repo_files.sh" "${ROOT}/Scripts/lib_pinned_yamllint.sh" \
+    "${ROOT}/Scripts/lib_sha256.sh" "${ROOT}/Scripts/lib_tmp.sh" \
+    "${ROOT}/Scripts/linux_yamllint_requirements.txt" \
+    "${ROOT}/Scripts/darwin_yamllint_requirements.txt" "${1}/Scripts/"
+  cp "${ROOT}/.yamllint.yml" "${1}/.yamllint.yml"
+}
+
+# 9 and 10. The pinned yamllint: a fixture wheel and lock (no network) in an
+# estate folder of their own; a yamllint that is not ours, first on PATH,
+# reports the pinned version but says BROKEN-OTHER and fails when it runs.
+PW="$TMP/pinned_wheels"
+fake_wheel_dir "$PW" || { echo "❌ FAIL: cannot build the fixture wheel"; exit 1; }
+PLOCK="$TMP/pinned_lock.txt"
+fake_lock "$PLOCK" "$PW"
+OTHER="$TMP/other/bin"
+mkdir -p "$OTHER"
+cat > "${OTHER}/yamllint" <<'STUB'
+#!/bin/sh
+[ "$1" = --version ] && { echo "yamllint 1.38.0"; exit 0; }
+echo BROKEN-OTHER
+exit 7
+STUB
+chmod 755 "${OTHER}/yamllint"
+
+# run_pinned <script> <case-dir> [VAR=value...]: sets RC and OUT.
+run_pinned() {
+  local script="$1" dir="$2"
+  shift 2
+  OUT="$(env YAMLLINT_ROOT="$dir" ESTATE_TOOLS_DIR="$TMP/pinned_estate" PINNED_YAMLLINT_OS=Darwin PINNED_YAMLLINT_LOCK="$PLOCK" \
+    PINNED_YAMLLINT_PIP_ARGS="--no-index --find-links ${PW}" PINNED_YAMLLINT_PYTHON="$(fake_pinned_python)" \
+    PATH="${OTHER}:${PATH}" "$@" bash "$script" 2>&1)"
+  RC=$?
+}
+
+P9="$TMP/pinned_clean"
+make_case "$P9"
+add_file "$P9" "config.yml" "$CLEAN_YML"
+run_pinned "$SCRIPT_UNDER_TEST" "$P9"
+if [ "$RC" -eq 0 ] && [[ "$OUT" == *PINNED-YAMLLINT* ]] && [[ "$OUT" != *BROKEN-OTHER* ]]; then
+  ok "the pinned yamllint runs, not the one earlier on PATH"
+else
+  fail "the pinned yamllint should run and the other one not, got exit $RC"
+  indent_out "$OUT"
+fi
+run_pinned "$SCRIPT_UNDER_TEST" "$P9" PINNED_YAMLLINT_LOCK="$TMP/no-such-lock.txt"
+if [ "$RC" -ne 0 ] && [[ "$OUT" == *no-such-lock.txt* ]] && [[ "$OUT" != *BROKEN-OTHER* ]]; then
+  ok "a missing lock is red, named, with no fallback to the other yamllint"
+else
+  fail "a missing lock should be red and named, got exit $RC"
+  indent_out "$OUT"
+fi
+
 # --- Mutation proofs. mutant_green <label> <sed-expr> <case-dir> <ok text>:
 # a weakened copy of the gate (with its lib and the real config) must turn the
 # red case green. A sed that changes nothing is a failed proof.
 mutant_green() {
   local label="$1" expr="$2" case_dir="$3" text="$4" md="$TMP/mutant_$1" mrc mout
   mkdir -p "${md}/Scripts"
-  cp "${ROOT}/Scripts/lib_repo_files.sh" "${md}/Scripts/"
-  cp "${ROOT}/.yamllint.yml" "${md}/.yamllint.yml"
+  copy_gate_support "$md"
   sed "$expr" "$SCRIPT_UNDER_TEST" > "${md}/Scripts/check_yamllint.sh"
   if cmp -s "$SCRIPT_UNDER_TEST" "${md}/Scripts/check_yamllint.sh"; then
     fail "mutation ${label}: the sed changed nothing, the proof would be vacuous"
@@ -259,8 +323,7 @@ mutant_green C '/no \.yml or \.yaml file found/{n;s/exit 1/exit 0/;}' "$E" \
 # listed clean file is no longer green: the broken one outside the list is judged.
 md="$TMP/mutant_D"
 mkdir -p "${md}/Scripts"
-cp "${ROOT}/Scripts/lib_repo_files.sh" "${md}/Scripts/"
-cp "${ROOT}/.yamllint.yml" "${md}/.yamllint.yml"
+copy_gate_support "$md"
 sed 's/^if \[ "[$]#" -gt 0 \]; then$/if false; then/' "$SCRIPT_UNDER_TEST" > "${md}/Scripts/check_yamllint.sh"
 if cmp -s "$SCRIPT_UNDER_TEST" "${md}/Scripts/check_yamllint.sh"; then
   fail "mutation D: the sed changed nothing, the proof would be vacuous"
@@ -274,6 +337,38 @@ else
     indent_out "$mout"
   fi
 fi
+
+# E and F: a weakened copy (gate or lib) must run the OTHER yamllint in case 9.
+mutant_pinned() { # <label> <gate sed> <lib sed> <text>
+  local label="$1" md="$TMP/mutant_$1"
+  mkdir -p "${md}/Scripts"
+  copy_gate_support "$md"
+  sed -f "$2" "$SCRIPT_UNDER_TEST" > "${md}/Scripts/check_yamllint.sh"
+  sed -f "$3" "${ROOT}/Scripts/lib_pinned_yamllint.sh" > "${md}/Scripts/lib_pinned_yamllint.sh"
+  if cmp -s "$SCRIPT_UNDER_TEST" "${md}/Scripts/check_yamllint.sh" \
+    && cmp -s "${ROOT}/Scripts/lib_pinned_yamllint.sh" "${md}/Scripts/lib_pinned_yamllint.sh"; then
+    fail "mutation ${label}: the sed changed nothing, the proof would be vacuous"
+    return 0
+  fi
+  run_pinned "${md}/Scripts/check_yamllint.sh" "$P9"
+  if [[ "$OUT" == *BROKEN-OTHER* ]] && [ "$RC" -ne 0 ]; then
+    ok "mutation proof ${label}: $4"
+  else
+    fail "mutation proof ${label}: the weakened copy did not run the other yamllint (exit ${RC}), so case 9 is not what holds it"
+    indent_out "$OUT"
+  fi
+}
+
+cat > "${TMP}/mutant_F.sed" <<'SED'
+s/^  PATH="$1:$2"$/  PATH="$2:$1"/
+SED
+printf 's/^$//\n' > "${TMP}/mutant_none.sed"
+printf '/^pinned_yamllint_ensure$/d\n' > "${TMP}/mutant_E.sed"
+
+mutant_pinned E "${TMP}/mutant_E.sed" "${TMP}/mutant_none.sed" \
+  "a gate copy without the pinned lookup runs the yamllint earlier on PATH"
+mutant_pinned F "${TMP}/mutant_none.sed" "${TMP}/mutant_F.sed" \
+  "a lib copy with the pinned bin last runs the yamllint earlier on PATH"
 
 if [ "$failed" -ne 0 ]; then
   echo "❌ check_yamllint fixture failed"

@@ -429,6 +429,28 @@ the Lint gates job would have no way to install a tool"
       return 0
       ;;
 
+    # SOURCED HELPER, not a gate (check_yamllint v3): where yamllint comes
+    # from, our own hashed lock and never Homebrew. Its test is
+    # Scripts/test_lib_pinned_yamllint.sh, an order row; the gate must still
+    # source it.
+    lib_pinned_yamllint.sh)
+      grep -qE '^source .*lib_pinned_yamllint\.sh"?$' Scripts/check_yamllint.sh \
+        || fail "${base} finds the pinned yamllint and Scripts/check_yamllint.sh never sources it — the gate would run whatever yamllint is on PATH"
+      order_names test_lib_pinned_yamllint.sh \
+        || fail "${base} has no self-test row for Scripts/test_lib_pinned_yamllint.sh in ${ORDER}"
+      return 0
+      ;;
+
+    # SOURCED HELPER, not a gate (check_yamllint v3): the fixture wheel and
+    # lock of the two tests of the pinned yamllint; both must still source it.
+    lib_fake_pinned_yamllint.sh)
+      for consumer in test_lib_pinned_yamllint.sh test_check_yamllint.sh; do
+        grep -qE '^source .*lib_fake_pinned_yamllint\.sh"?$' "Scripts/${consumer}" \
+          || fail "${base} holds the fixture wheel and Scripts/${consumer} never sources it"
+      done
+      return 0
+      ;;
+
     # SOURCED HELPER, not a gate (forsgren#287): the GitHub API call of the
     # DCO workflow's two listings, asked once more when it fails. Their
     # self-tests are its test; both must still source it, and both jobs of

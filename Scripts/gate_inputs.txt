@@ -317,6 +317,11 @@ step summary isolation|in|Scripts/lib_tmp.sh
 step summary isolation|in|Scripts/lib_site_settings.sh
 step summary isolation|in|Scripts/lib_summary_writers.sh
 step summary isolation|in|Scripts/lib_workflow_steps.sh
+step summary isolation|in|Scripts/lib_pinned_yamllint.sh
+step summary isolation|in|Scripts/test_lib_pinned_yamllint.sh
+step summary isolation|in|Scripts/lib_fake_pinned_yamllint.sh
+step summary isolation|in|Scripts/darwin_yamllint_requirements.txt
+step summary isolation|in|Scripts/linux_yamllint_requirements.txt
 step summary isolation|in|Scripts/merge_quality_report.sh
 step summary isolation|in|Scripts/release_agent_proofs.sh
 step summary isolation|in|Scripts/release_metrics.sh

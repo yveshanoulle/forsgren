@@ -359,7 +359,19 @@ Seven PRE gates read the repository's own scripts and files:
   shellcheck, so the
   workflow and any other YAML are covered the moment they exist.
   `.yamllint.yml` is itself tracked YAML and is linted too, so the list is
-  never empty, and a run that found none is red.
+  never empty, and a run that found none is red. Since `check_yamllint v3`
+  yamllint is not Homebrew's: `Scripts/lib_pinned_yamllint.sh` finds or builds
+  the one our own hashed lock pins (`Scripts/darwin_yamllint_requirements.txt`,
+  Python 3.14 wheels, installed with `pip install --require-hashes
+  --only-binary=:all: --no-deps` on the pinned python@3.14 of
+  `~/.estate-tools`) into `~/.estate-tools/yamllint-lock/<version>-<lock hash>/`,
+  reuses it while its stamp matches and rebuilds it when the lock changes. On
+  Linux CI it reuses the venv `install_tools_linux.sh` built from
+  `Scripts/linux_yamllint_requirements.txt`. A missing lock, a hash that does
+  not match or an install pip refuses is red; there is no fallback to another
+  yamllint, and a Homebrew one is only named as ignored. Self-tests:
+  `Scripts/test_lib_pinned_yamllint.sh` (fixture wheel, no network, five
+  mutation proofs) and cases 9 and 10 of `Scripts/test_check_yamllint.sh`.
 - **quality trigger scope** and **quality runner pins**
   (`Scripts/test_quality_trigger_scope.sh`, the sites' shared canon, and
   `Scripts/test_quality_runner_pins.sh`, forsgren's own; forsgren#240): the
@@ -528,8 +540,11 @@ Seven PRE gates read the repository's own scripts and files:
   and update-types checks are what refuse their file, and the real file with
   any one entry's cooldown set back to 3 days is red, naming that entry.
 
-actionlint, zizmor, shellcheck and yamllint come from Homebrew, through
-`Scripts/required_tools.txt` (see [The tools](development.md)). shellcheck
+actionlint, zizmor and shellcheck come from Homebrew, through
+`Scripts/required_tools.txt` (see [The tools](development.md)); the gate's
+yamllint comes from our own hashed lock (`Scripts/lib_pinned_yamllint.sh`,
+above), not from Homebrew (the name stays in `required_tools.txt` only because
+`Scripts/test_install_tools_linux.sh` holds the Linux lists to it). shellcheck
 and yamllint, like the data guard, also check the untracked files git does
 not ignore (forsgren#204), so a new script or workflow is judged in the FBP
 that adds it.
