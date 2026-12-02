@@ -11,8 +11,7 @@
     "stylelint-config-standard": "41.1.0"
   },
   "overrides": {
-    "htmlhint": {
-      "glob": "14.0.3"
-    }
+    "glob": "14.0.7",
+    "minimatch": "11.0.10"
   }
 }
