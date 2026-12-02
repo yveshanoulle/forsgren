@@ -76,10 +76,12 @@ pinned_yamllint__reports() {
 }
 
 # pinned_yamllint__note_homebrew <pinned> <original PATH>: say, never use, a
-# Homebrew yamllint.
+# Homebrew yamllint. PATH lookups in this file are `type -P yamllint`: a file on
+# PATH, never a function or alias, and no run of yamllint, so the self-test job
+# needs no yamllint of its own (Scripts/test_quality_jobs.sh, pin 3g).
 pinned_yamllint__note_homebrew() {
   local first
-  first="$(PATH="$2" command -v yamllint 2>/dev/null)" || return 0
+  first="$(PATH="$2" type -P yamllint 2>/dev/null)" || return 0
   [ "$first" != "$1" ] || return 0
   case "$first" in
     /opt/homebrew/* | /usr/local/* | */Cellar/*)
@@ -111,7 +113,7 @@ pinned_yamllint_ensure() {
 
   # Linux: the venv install_tools_linux.sh built, reused as it is.
   if [ "$os" = Linux ]; then
-    found="$(command -v yamllint 2>/dev/null || true)"
+    found="$(type -P yamllint 2>/dev/null || true)"
     if [ -n "$found" ]; then
       link="$(readlink "$found" 2>/dev/null || true)"
       case "${link:-$found}" in

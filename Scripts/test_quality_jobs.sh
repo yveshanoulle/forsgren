@@ -687,7 +687,7 @@ M2_ROWS=('selftest_mac_2|data guard self-test' 'selftest_mac_2|private-names sel
   'selftest_mac_2|release agent proofs self-test' 'selftest_mac_2|merge quality report self-test'
   'selftest_mac_2|self-tests failure issue self-test' 'selftest_mac_2|git sandbox isolation scope self-test'
   'selftest_mac_2|git sandbox guard self-test' 'selftest_mac_2|static block self-test'
-  'selftest_mac_2|commit messages self-test')
+  'selftest_mac_2|pinned yamllint self-test' 'selftest_mac_2|commit messages self-test')
 SL_ROWS=('selftest_linux|actionlint self-test' 'selftest_linux|actionlint forsgren cases self-test'
   'selftest_linux|shellcheck self-test' 'selftest_linux|yamllint self-test'
   'selftest_linux|zizmor self-test' 'selftest_linux|Go lint self-test'

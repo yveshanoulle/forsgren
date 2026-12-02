@@ -95,7 +95,7 @@ run_lib() {
 
 case1() {
   local e="${TMP}/c1"
-  run_lib "$1" "$e" 'command -v yamllint; yamllint x.yml'
+  run_lib "$1" "$e" 'y=$(type -P yamllint); echo "$y"; "$y" x.yml'
   [ "$RC" -eq 0 ] && [[ "$OUT" == *"${e}/yamllint-lock/1.38.0-"*"/bin/yamllint"* ]] \
     && [[ "$OUT" == *PINNED-YAMLLINT* ]] && [ -f "$(ls -d "${e}"/yamllint-lock/*/stamp)" ]
 }
@@ -125,7 +125,7 @@ case2b() {
 
 case3() {
   local e="${TMP}/c3"
-  run_lib "$1" "$e" 'command -v yamllint; yamllint x.yml' PATH="${OTHER}:${PATH}"
+  run_lib "$1" "$e" 'y=$(type -P yamllint); echo "$y"; "$y" x.yml' PATH="${OTHER}:${PATH}"
   [ "$RC" -eq 0 ] && [[ "$OUT" == *PINNED-YAMLLINT* ]] && [[ "$OUT" != *BROKEN-OTHER* ]]
 }
 
@@ -176,7 +176,7 @@ case8() {
   # No python at all: the only way through is reusing the CI venv.
   OUT="$(env ESTATE_TOOLS_DIR="$e" PINNED_YAMLLINT_OS=Linux PINNED_YAMLLINT_LINUX_LOCK="$LOCK" \
     PINNED_YAMLLINT_PYTHON="${TMP}/no-python" PATH="${ci}/pinned-tools/bin:${PATH}" \
-    bash "$DRIVER" "$1" "command -v yamllint" 2>&1)"
+    bash "$DRIVER" "$1" "type -P yamllint" 2>&1)"
   RC=$?
   [ "$RC" -eq 0 ] && [[ "$OUT" == *"${ci}/pinned-tools/bin/yamllint"* ]] && [ ! -d "${e}/yamllint-lock" ]
 }
