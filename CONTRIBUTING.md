@@ -40,6 +40,7 @@ run report shows how many checks each of them ran.
 - yamllint (`Scripts/check_yamllint.sh`, pre)
 - zizmor self-test (`Scripts/test_check_zizmor.sh`, pre)
 - zizmor (`Scripts/check_zizmor.sh`, pre)
+- pinned yamllint self-test (`Scripts/test_lib_pinned_yamllint.sh`, pre)
 - private-names secret sync self-test (`Scripts/test_sync_private_names_secrets.sh`, pre)
 - private-names local file self-test (`Scripts/test_ensure_private_names_file.sh`, pre)
 - sfl pull contract (`Scripts/test_sfl_pull.sh`, pre)
