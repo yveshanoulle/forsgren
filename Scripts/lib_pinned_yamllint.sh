@@ -3,7 +3,7 @@
 # Scripts/lib_pinned_yamllint.sh
 #
 # Where Scripts/check_yamllint.sh gets yamllint from: our own pinned, hashed
-# lock, never a Homebrew formula (the estate ruling of agileRetroflection#212).
+# lock, never a Homebrew formula.
 # Homebrew has no lockfile, and its yamllint and PyYAML change under a gate.
 #
 #   pinned_yamllint_ensure
