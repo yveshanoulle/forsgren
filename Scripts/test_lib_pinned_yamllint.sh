@@ -23,12 +23,21 @@
 #      with no second build
 #   9. Linux: a yamllint on PATH that is not that venv (a hosted image's own)
 #      is not trusted: it falls to the build, red here without a python
+#  10. the real macOS lock serves Apple Silicon AND Intel: it carries the hash of
+#      PyYAML's cp314 macosx_11_0_arm64 wheel and of its cp314 macosx_10_13_x86_64
+#      wheel (pip, with --require-hashes, takes the one of its own machine; the
+#      hashes are PyPI's, checked with `pip download --platform
+#      macosx_10_13_x86_64 --python-version 3.14` from an arm64 Mac)
+#  11. the real macOS lock and the Linux lock pin the same packages at the same
+#      versions (no drift between the two)
 # Mutation proofs (a weakened COPY of the lib must flip the case):
 #   A. --require-hashes dropped: case 5 turns green
 #   B. the PATH order swapped: case 3 runs the other yamllint
 #   C. the stamp's lock hash not compared: case 2's rebuild does not happen
 #   D. the Linux venv reuse dropped: case 8 builds (red without a python)
 #   E. any yamllint on PATH trusted on Linux: case 9 runs the image's one
+#   F. a copy of the macOS lock without the x86_64 PyYAML hash: case 10 is red
+#   G. a copy of the macOS lock with another PyYAML version: case 11 is red
 
 set -uo pipefail
 
@@ -190,9 +199,38 @@ case9() {
   [ "$RC" -ne 0 ] && [[ "$OUT" != *BROKEN-OTHER* ]] && [[ "$OUT" == *"no pinned python"* ]]
 }
 
-check() { # <label> <function> <text>
+# The real locks, not the fixture: the macOS lock must serve both CPUs.
+REAL_DARWIN_LOCK="${ROOT}/Scripts/darwin_yamllint_requirements.txt"
+REAL_LINUX_LOCK="${ROOT}/Scripts/linux_yamllint_requirements.txt"
+PYYAML_MACOS_ARM64_HASH="34d5fcd24b8445fadc33f9cf348c1047101756fd760b4dacb5c3e99755703310"
+PYYAML_MACOS_X86_64_HASH="8d1fab6bb153a416f9aeb4b8763bc0f22a5586065f86f7664fc23339fc1c1fac"
+
+# case10 <lock>: the hashes of both PyYAML macOS cp314 wheels are in it.
+case10() {
+  OUT=""
+  RC=0
+  grep -F -q -- "--hash=sha256:${PYYAML_MACOS_ARM64_HASH}" "$1" \
+    && grep -F -q -- "--hash=sha256:${PYYAML_MACOS_X86_64_HASH}" "$1"
+}
+
+# pins <lock>: its package==version lines, sorted.
+pins() {
+  sed -n 's/^\([A-Za-z0-9_.-][A-Za-z0-9_.-]*==[0-9][^ ]*\).*/\1/p' "$1" | sort
+}
+
+# case11 <lock>: the same package==version lines as the Linux lock.
+case11() {
+  local mine theirs
+  OUT=""
+  RC=0
+  mine="$(pins "$1")"
+  theirs="$(pins "$REAL_LINUX_LOCK")"
+  [ -n "$mine" ] && [ "$mine" = "$theirs" ]
+}
+
+check() { # <label> <function> <text> [argument, default the lib]
   local out
-  if "$2" "$LIB"; then
+  if "$2" "${4:-$LIB}"; then
     ok "$1: $3"
   else
     out="$OUT"
@@ -211,6 +249,8 @@ check "case 6" case6 "a lock with no --hash line is red"
 check "case 7" case7 "no pinned python is red"
 check "case 8" case8 "Linux reuses the venv install_tools_linux.sh built, no second one"
 check "case 9" case9 "Linux does not trust a yamllint that is not that venv"
+check "case 10" case10 "the macOS lock carries both PyYAML macOS wheels (Apple Silicon and Intel)" "$REAL_DARWIN_LOCK"
+check "case 11" case11 "the macOS lock pins what the Linux lock pins" "$REAL_DARWIN_LOCK"
 
 # --- Mutation proofs: the case must FAIL against the weakened copy.
 mutant() { # <label> <case-function> <text> <sed arguments...>
@@ -247,6 +287,27 @@ mutant D case8 "a copy without the Linux venv reuse builds a second one (red wit
   -e 's#\*/yamllint-venv/bin/yamllint)#*/no-such-venv/bin/yamllint)#'
 mutant E case9 "a copy trusting any yamllint on Linux runs the image's one" \
   -e 's#\*/yamllint-venv/bin/yamllint)#*)#'
+
+# Mutants of the LOCK: a copy that lost what the case holds must turn it red.
+lock_mutant() { # <label> <case-function> <text> <sed arguments...>
+  local label="$1" fn="$2" text="$3" ml="${TMP}/lockmutant_${1}.txt"
+  shift 3
+  sed "$@" "$REAL_DARWIN_LOCK" > "$ml"
+  if cmp -s "$REAL_DARWIN_LOCK" "$ml"; then
+    fail "mutation ${label}: the sed changed nothing, the proof would be vacuous"
+    return 0
+  fi
+  if "$fn" "$ml"; then
+    fail "mutation proof ${label}: the weakened lock still satisfied ${fn}, so it is not what holds ${text}"
+  else
+    ok "mutation proof ${label}: ${text}"
+  fi
+}
+
+lock_mutant F case10 "a lock without the x86_64 PyYAML hash is red" \
+  -e "/${PYYAML_MACOS_X86_64_HASH}/d"
+lock_mutant G case11 "a lock with another PyYAML version is red" \
+  -e 's/^pyyaml==6\.0\.3/pyyaml==6.0.2/'
 
 if [ "$failed" -ne 0 ]; then
   echo "❌ lib_pinned_yamllint self-test failed"

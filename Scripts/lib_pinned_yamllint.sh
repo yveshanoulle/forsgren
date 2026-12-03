@@ -19,7 +19,9 @@
 # macOS and other local machines: a virtual environment on the pinned Python
 # (python-build-standalone's python@3.14, ~/.estate-tools/python@3.14/*/bin),
 # built with `pip install --require-hashes --only-binary=:all: --no-deps` from
-# Scripts/darwin_yamllint_requirements.txt. It is CACHED in
+# Scripts/darwin_yamllint_requirements.txt (Apple Silicon and Intel alike: the lock
+# hashes every published file of its pins, so pip takes the cp314 macosx wheel of the
+# machine it runs on; the Python under python@3.14 must be that machine's). It is CACHED in
 # ${ESTATE_TOOLS_DIR:-$HOME/.estate-tools}/yamllint-lock/<version>-<first 12
 # hex of the lock's sha256>/: reused while its stamp (the lock's sha256 and the
 # Python's version) matches and it reports the pinned version, rebuilt when the

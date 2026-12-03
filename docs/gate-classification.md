@@ -48,7 +48,7 @@ later gate, named; CI runs them all (see [development.md](development.md)).
 | 13 | actionlint | `check_actionlint.sh` | pre | required, `check_actionlint v1` |
 | 14 | shellcheck self-test | `test_check_shellcheck.sh` | pre | required |
 | 15 | shellcheck | `check_shellcheck.sh` | pre | required |
-| 15a | pinned yamllint self-test | `test_lib_pinned_yamllint.sh` | pre | required; `lib_pinned_yamllint.sh` finds or builds yamllint from the hashed lock (`darwin_yamllint_requirements.txt`; on Linux the CI venv of `linux_yamllint_requirements.txt`), never Homebrew; fixture wheel, no network; 5 mutation proofs |
+| 15a | pinned yamllint self-test | `test_lib_pinned_yamllint.sh` | pre | required; `lib_pinned_yamllint.sh` finds or builds yamllint from the hashed lock (`darwin_yamllint_requirements.txt`; on Linux the CI venv of `linux_yamllint_requirements.txt`), never Homebrew; fixture wheel, no network; the macOS lock serves Apple Silicon and Intel (both PyYAML macOS wheels hashed); 7 mutation proofs |
 | 16 | yamllint self-test | `test_check_yamllint.sh` | pre | required |
 | 17 | yamllint | `check_yamllint.sh` | pre | required |
 | 18 | zizmor self-test | `test_check_zizmor.sh` | pre | required |

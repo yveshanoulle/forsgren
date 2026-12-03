@@ -370,7 +370,7 @@ Seven PRE gates read the repository's own scripts and files:
   `Scripts/linux_yamllint_requirements.txt`. A missing lock, a hash that does
   not match or an install pip refuses is red; there is no fallback to another
   yamllint, and a Homebrew one is only named as ignored. Self-tests:
-  `Scripts/test_lib_pinned_yamllint.sh` (fixture wheel, no network, five
+  `Scripts/test_lib_pinned_yamllint.sh` (fixture wheel, no network; the one macOS lock hashes both PyYAML macOS wheels, so Apple Silicon and Intel share it; seven
   mutation proofs) and cases 9 and 10 of `Scripts/test_check_yamllint.sh`.
 - **quality trigger scope** and **quality runner pins**
   (`Scripts/test_quality_trigger_scope.sh`, the sites' shared canon, and

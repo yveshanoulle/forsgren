@@ -58,7 +58,7 @@ STUB
 chmod +x "${STUBS}/gh"
 
 reset() {
-  rm -f "${STATE}"/* "${TMP}/gh.log"
+  rm -f "${STATE:?}"/* "${TMP}/gh.log"
   : > "${TMP}/gh.log"
 }
 publish() {

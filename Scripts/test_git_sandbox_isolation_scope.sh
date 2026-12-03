@@ -182,7 +182,7 @@ count_runs() {
 # counting: makes the fixture self-tests a, b and c record each run.
 counting() {
   mkdir -p "$RUNS"
-  rm -f "${RUNS}"/*
+  rm -f "${RUNS:?}"/*
   for t in a b c; do
     printf 'echo run >> "%s/%s"\n' "$RUNS" "$t" >> "${FX}/Scripts/test_${t}.sh"
   done

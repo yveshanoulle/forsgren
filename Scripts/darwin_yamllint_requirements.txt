@@ -1,8 +1,13 @@
-# yamllint 1.38.0 and its two dependencies for macOS (aarch64-apple-darwin, Python 3.14), pinned with the sha256 of
+# yamllint 1.38.0 and its two dependencies for macOS (Apple Silicon and Intel alike, Python 3.14), pinned with the sha256 of
 # the wheels PyPI publishes. Read by Scripts/lib_pinned_yamllint.sh through
 # `pip install --require-hashes --only-binary=:all: --no-deps`: a wheel that is not listed, or whose bytes differ, is
 # refused, and there is no build from source. Compiled with `uv pip compile` for Python 3.14, wheels only, the pins of
 # Scripts/linux_yamllint_requirements.txt as constraints and, those aside, nothing uploaded after 2026-01-13T07:47:54Z.
+# uv lists the hashes of every file PyPI publishes for a pin, so `--python-platform aarch64-apple-darwin` and
+# `x86_64-apple-darwin` compile to this very same file (checked byte for byte): one lock serves both CPUs, pip picks
+# the cp314 macosx wheel of its own machine (PyYAML: macosx_11_0_arm64 or macosx_10_13_x86_64; yamllint and pathspec
+# are py3-none-any), and the sdist hashes in it are never usable because of --only-binary. Scripts/test_lib_pinned_yamllint.sh
+# pins that both PyYAML macOS wheels are in it.
 # The same lock as the other estate repositories use. Not written by hand: recompile it, never edit a hash.
 pathspec==1.1.1 \
     --hash=sha256:17db5ecd524104a120e173814c90367a96a98d07c45b2e10c2f3919fff91bf5a \
