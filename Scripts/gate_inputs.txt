@@ -491,6 +491,7 @@ step summary isolation|in|Scripts/dispatch_report.sh
 step summary isolation|in|Scripts/selftests_counts.sh
 step summary isolation|in|Scripts/test_report_dispatch.sh
 step summary isolation|in|Scripts/lib_sha256.sh
+step summary isolation|in|Scripts/private_names_allowed.txt
 
 # --- metrics workflow (forsgren#402) --------------------------------------
 # Scripts/test_metrics_workflow.sh pins metrics.yml, runs its steps with stubs and
@@ -542,6 +543,7 @@ metrics workflow|out|*_test.go
 metrics workflow|out|cmd/**/testdata/
 metrics workflow|out|internal/**/testdata/
 metrics workflow|in|Scripts/lib_sha256.sh
+metrics workflow|in|Scripts/private_names_allowed.txt
 
 # --- CI phase runner self-test (forsgren#402) -----------------------------
 # Scripts/test_run_ci_phase.sh runs Scripts/run_ci_phase.sh in a sandbox over the

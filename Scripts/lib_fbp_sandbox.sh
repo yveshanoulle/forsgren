@@ -47,8 +47,9 @@
 #     auto-fix has nothing to rewrite;
 #   - a stub Scripts/ensure_private_names_file.sh that exits 0, so a sandbox
 #     run never creates a private-names list in the real HOME (forsgren#52);
-#   - a copy of the REAL Scripts/check_private_names.sh and
-#     Scripts/lib_private_names.sh: FBP.sh refuses a commit message that names
+#   - a copy of the REAL Scripts/check_private_names.sh,
+#     Scripts/lib_private_names.sh and Scripts/lib_sha256.sh (the gate sources
+#     both since canon v5): FBP.sh refuses a commit message that names
 #     a private name through the gate's --message mode (forsgren#52), and the
 #     sandbox pins that with the real matcher, not a stub;
 #   - its own HOME, the empty directory .git/fbp-sandbox-home (inside .git, so
@@ -82,6 +83,7 @@ FBP_SANDBOX_FBP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/FBP.sh"
 # from FBP_SANDBOX_FBP's directory, the repo root.
 FBP_SANDBOX_PRIVATE_NAMES_GATE="$(dirname "$FBP_SANDBOX_FBP")/Scripts/check_private_names.sh"
 FBP_SANDBOX_PRIVATE_NAMES_LIB="$(dirname "$FBP_SANDBOX_FBP")/Scripts/lib_private_names.sh"
+FBP_SANDBOX_SHA256_LIB="$(dirname "$FBP_SANDBOX_FBP")/Scripts/lib_sha256.sh"
 FBP_SANDBOX_GO_TOOLCHAIN="$(dirname "$FBP_SANDBOX_FBP")/Scripts/go_toolchain.sh"
 FBP_SANDBOX_GO_MOD="$(dirname "$FBP_SANDBOX_FBP")/go.mod"
 # forsgren#612: FBP.sh makes its sfl logs with Scripts/lib_tmp.sh, so every
@@ -502,6 +504,7 @@ fbp_sandbox_run() {
     cp "$FBP_SANDBOX_GO_TOOLCHAIN" Scripts/go_toolchain.sh
     cp "$FBP_SANDBOX_PRIVATE_NAMES_GATE" Scripts/check_private_names.sh
     cp "$FBP_SANDBOX_PRIVATE_NAMES_LIB" Scripts/lib_private_names.sh
+    cp "$FBP_SANDBOX_SHA256_LIB" Scripts/lib_sha256.sh
     cp "$FBP_SANDBOX_TMP_LIB" Scripts/lib_tmp.sh
     cp "$FBP_SANDBOX_GO_MOD" go.mod
     cp "${FBP_SANDBOX_FBP_OVERRIDE:-$FBP_SANDBOX_FBP}" ./FBP.sh

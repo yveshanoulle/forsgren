@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# canon: check_private_names v2
+# canon: check_private_names v5
 # Scripts/check_private_names.sh
 #
 # This repository is public, so no tracked or untracked file
@@ -42,6 +42,29 @@
 # the list, compared ignoring case, in the tree scan and in --message. Every
 # other listed name stays blocked; a repository with no origin keeps every
 # name. The own name is never printed.
+#
+# THE OWN NAME, canon v4: the exception ends for a canon-marked file. A file
+# whose first 40 lines hold a marker line `# canon: <name> v<N>` (the estate
+# parity check's definition: sed -n -E
+# 's/^# canon: ([a-z0-9_]+) v([1-9][0-9]*)( .*)?$/\1/p' on the first 40 lines;
+# line 40 is recognised, line 41 is not) is checked against EVERY listed name,
+# the own name included. Reason: a canon file is copied to every site and to
+# public forsgren, so it has to be safe in every repository that receives it,
+# not only in the one it was edited in. A file without the marker, and
+# --message (a commit message is not a canon file), keep the own-name
+# exception above.
+#
+# THE ALLOWED LINES (canon v3): the data file Scripts/private_names_allowed.txt
+# of the checked tree lists the only content hits that pass: one row per line,
+# `path|sha256`, the sha256 (lowercase hex) of the EXACT line content without
+# its trailing newline. A hit of a listed name passes only when its file is
+# that path AND its line hash matches a row; no name is ever in the file.
+# Blank lines and lines starting with # are not rows. Red (named by row number,
+# never a name): a malformed row; a row that matches no hit line (stale); a row
+# whose hash is on two or more hit lines anywhere in the tree (duplicated).
+# A missing data file is exit 2; a file with comments only allows nothing. A
+# path hit or a link target is never allowed. With no names nothing is
+# searched, so the rows are only checked for their format then.
 #
 # The FAIL lines name `file:line` for a content hit (`tracked path #N:line`
 # when the path itself names a private name) and `tracked path #N in
@@ -92,6 +115,20 @@
 # trace or temp file shows them, and no temp file is left behind when the
 # gate is killed.
 #
+# BYTES, NOT CHARACTERS (canon v5): the whole gate runs under LC_ALL=C, set
+# before anything else, whatever the caller's locale. Under a UTF-8 locale
+# (a Mac shell's) BSD grep stopped matching a line at its first byte that is
+# not valid UTF-8, so a name after such a byte was never found, and BSD sed
+# stopped with `illegal byte sequence` on every binary file while the canon
+# marker was read, so a canon file holding such a byte lost its canon rule;
+# the gate printed the error and passed. Under LC_ALL=C every byte is a
+# character, so every line of every file is compared whatever its bytes.
+# Case folding (grep -i, and tr in the own-name rule) then folds ASCII only,
+# which is what the names need: they are repository names, ASCII.
+# A tool that fails while a path is scanned (the canon-marker read, a grep
+# on the path or the link target) is exit 2 with `tracked path #N could not
+# be scanned`, by number like an unreadable file; it never passes.
+#
 # Known limit: names are matched as BYTES in the file's own encoding. A file
 # in an encoding that is not ASCII-compatible (UTF-16 or UTF-32, with or
 # without a byte-order mark; EBCDIC) stores an ASCII name as other bytes (in
@@ -101,12 +138,18 @@
 set -euo pipefail
 # Tracing off: the list must never reach a trace (bash -x, or a CI debug run).
 set +x
+# Bytes, not characters (canon v5, see the header): before any grep or sed.
+export LC_ALL=C
 
 # The list parsing, shared with Scripts/sync_private_names_secrets.sh.
 # Sourced from beside this script, before the cd below into the repository.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=Scripts/lib_private_names.sh
 source "${ROOT}/Scripts/lib_private_names.sh"
+# The sha256 helper of the allowed lines: sha256sum or shasum,
+# whichever this machine has; Git for Windows has no shasum.
+# shellcheck source=Scripts/lib_sha256.sh
+source "${ROOT}/Scripts/lib_sha256.sh"
 
 # 1 in --message mode: a missing or empty list passes (see the header).
 MESSAGE_MODE=0
@@ -189,6 +232,8 @@ build_patterns() {
     exit 2
   fi
   private_names_parse "$LIST"
+  ALL_COUNT="$PRIVATE_NAMES_COUNT"
+  ALL_PATTERNS="$(printf '%s' "$PRIVATE_NAMES" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"
   drop_own_name
   COUNT="$PRIVATE_NAMES_COUNT"
   PATTERNS="$(printf '%s' "$PRIVATE_NAMES" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"
@@ -201,7 +246,92 @@ build_patterns() {
 # PATTERNS holds no trailing newline (command substitution strips it), so the
 # pattern list holds no empty line, which would match every line.
 match_names() {
-  grep -i -E -f <(printf '%s\n' "$PATTERNS") "$@"
+  grep -i -E -f <(printf '%s\n' "${MATCH_PATTERNS-$PATTERNS}") "$@"
+}
+
+# is_canon_file <path>: succeeds when the first 40 lines of the regular file
+# hold a canon marker line (the parity check's definition, see the header).
+# Returns 1 when it does not, 2 when head or sed failed (the caller reports
+# it). An unreadable file is not canon here; judge_path reports it as unreadable.
+is_canon_file() {
+  local found
+  [[ -f "$1" && ! -L "$1" ]] || return 1
+  [[ -r "$1" ]] || return 1
+  found="$(head -n 40 -- "$1" 2>/dev/null | sed -n -E 's/^# canon: ([a-z0-9_]+) v([1-9][0-9]*)( .*)?$/\1/p' 2>/dev/null)" || return 2
+  [[ -n "$found" ]]
+}
+
+# scan_error: a tool failed while path #N was scanned; reported by number
+# (the tool's own message would print the path), and the run is exit 2.
+scan_error() {
+  echo "❌ FAIL: tracked path #${N} could not be scanned: a tool failed on it, so it cannot be judged"
+  UNREAD=1
+}
+
+# names_in <text>: succeeds when the text holds a listed name, fails with 1
+# when not, and reports a scan error (returning 1) when grep itself failed.
+names_in() {
+  local rc=0
+  # A here-string, not a pipe: under pipefail, grep -q closing the pipe early
+  # can SIGPIPE the printf and turn a match into a miss.
+  match_names -q <<< "$1" 2>/dev/null || rc=$?
+  [[ "$rc" -le 1 ]] || { scan_error; return 1; }
+  return "$rc"
+}
+
+# line_allowed <path> <line>: records the hit's hash and succeeds when the
+# allowed-lines file has the row path|hash for it.
+line_allowed() {
+  local hash
+  # A hash that cannot be taken is exit 2 (sha256_of said why): an empty one
+  # would only make every allowed line a finding, for a reason nobody sees.
+  hash="$(printf '%s' "$2" | sha256_of -)" || { echo "❌ FAIL: cannot take the sha256 of a hit line, so the allowed lines cannot be judged"; exit 2; }
+  HIT_KEYS+="${1}|${hash}"$'\n'
+  HIT_HASHES+="${hash}"$'\n'
+  grep -qxF -- "${1}|${hash}" <<< "$ALLOWED_KEYS"
+}
+
+# load_allowed: reads Scripts/private_names_allowed.txt of the checked tree
+# into ALLOWED_KEYS (path|hash per line); exit 2 when it is missing, exit 1
+# on malformed rows (by row number, the line number in the file).
+load_allowed() {
+  local file="Scripts/private_names_allowed.txt" line n=0 bad=0
+  if [[ ! -f "$file" ]]; then
+    echo "❌ FAIL: ${file} is missing: it lists the allowed lines (comments only when none is allowed)"
+    exit 2
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" =~ ^[^|]+\|[0-9a-f]{64}$ ]]; then
+      ALLOWED_KEYS+="${line}"$'\n'
+      ALLOWED_ROWS+=("${n}|${line}")
+    else
+      echo "❌ FAIL: ${file} row #${n} is malformed: expected path|sha256 (lowercase hex)"
+      bad=1
+    fi
+  done < "$file"
+  [[ "$bad" -eq 0 ]] || exit 1
+}
+
+# check_allowed_rows: every row matches exactly one hit line (stale: none;
+# duplicated: its hash on two or more hit lines). Sets FOUND on a bad row.
+check_allowed_rows() {
+  local entry n row hash keys hashes
+  for entry in ${ALLOWED_ROWS[@]+"${ALLOWED_ROWS[@]}"}; do
+    n="${entry%%|*}"
+    row="${entry#*|}"
+    hash="${row##*|}"
+    keys="$(grep -cxF -- "$row" <<< "$HIT_KEYS" || true)"
+    hashes="$(grep -cxF -- "$hash" <<< "$HIT_HASHES" || true)"
+    if [[ "$hashes" -ge 2 ]]; then
+      echo "❌ FAIL: Scripts/private_names_allowed.txt row #${n} is duplicated: its line hash is on ${hashes} lines in the tree"
+      FOUND=1
+    elif [[ "$keys" -eq 0 ]]; then
+      echo "❌ FAIL: Scripts/private_names_allowed.txt row #${n} is stale: it matches no line"
+      FOUND=1
+    fi
+  done
 }
 
 # judge_path <path> <link-target-or-empty> <is-link 0|1> [index-target]: judges
@@ -209,23 +339,33 @@ match_names() {
 # entry's when given) and its content (not for a link); counts it in N (the numbering
 # runs over the tracked list, then the untracked one). Sets FOUND to 1 on a hit.
 judge_path() {
-  local path="$1" target="$2" islink="$3" shown hits hit lineno rc
+  local path="$1" target="$2" islink="$3" shown hits hit lineno rc canon
   N=$((N + 1))
   # No names: nothing to search, and grep is not asked (see the header).
-  [[ "$COUNT" -eq 0 ]] && return 0
+  [[ "$ALL_COUNT" -eq 0 ]] && return 0
+  # A canon file is judged against every name, the own one included.
+  MATCH_PATTERNS="$PATTERNS"
+  canon=0
+  is_canon_file "$path" || canon=$?
+  if [[ "$canon" -eq 2 ]]; then
+    scan_error
+    return 0
+  fi
+  if [[ "$canon" -eq 0 ]]; then
+    MATCH_PATTERNS="$ALL_PATTERNS"
+  fi
+  [[ -n "$MATCH_PATTERNS" ]] || return 0
   shown="$path"
-  # A here-string, not a pipe: under pipefail, grep -q closing the pipe early
-  # can SIGPIPE the printf and turn a match into a miss.
-  if match_names -q <<< "$path" 2>/dev/null; then
+  if names_in "$path"; then
     echo "❌ FAIL: tracked path #${N} in git ls-files names a private name"
     FOUND=1
     shown="tracked path #${N}"
   fi
   # A symlink is judged by its target text, which may dangle.
-  if [[ "$islink" -eq 1 ]] && match_names -q <<< "$target" 2>/dev/null; then
+  if [[ "$islink" -eq 1 ]] && names_in "$target"; then
     echo "❌ FAIL: tracked path #${N} (link target) names a private name"
     FOUND=1
-  elif [[ -n "${4:-}" ]] && match_names -q <<< "$4" 2>/dev/null; then
+  elif [[ -n "${4:-}" ]] && names_in "$4"; then
     echo "❌ FAIL: tracked path #${N} (link target) names a private name"
     FOUND=1
   fi
@@ -244,6 +384,9 @@ judge_path() {
   [[ -z "$hits" ]] && return 0
   while IFS= read -r hit; do
     lineno=${hit%%:*}
+    if line_allowed "$path" "${hit#*:}"; then
+      continue
+    fi
     echo "❌ FAIL: ${shown}:${lineno} names a private name"
     FOUND=1
   done <<< "$hits"
@@ -334,10 +477,18 @@ PRIMARY_LIST=""
 EXTRA=""
 SOURCE=""
 PATTERNS=""
+ALL_PATTERNS=""
+ALL_COUNT=0
 read_list
 
+ALLOWED_KEYS=""
+ALLOWED_ROWS=()
+HIT_KEYS=""
+HIT_HASHES=""
+load_allowed
 build_patterns
 scan_tracked
+[[ "$ALL_COUNT" -eq 0 ]] || check_allowed_rows
 
 if [[ "$N" -eq 0 ]]; then
   echo "❌ FAIL: no tracked or untracked files: the scan read nothing"

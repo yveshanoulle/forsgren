@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# canon: test_check_private_names v2
+# canon: test_check_private_names v5
 # Scripts/test_check_private_names.sh
 #
 # Self-test for Scripts/check_private_names.sh, run before the
@@ -90,6 +90,27 @@
 #      (https, scp, ssh; with or without .git) is left out, case-insensitively,
 #      in the tree scan and in --message; another listed name in the same
 #      repository stays red; no origin keeps every name; the output names none
+#  19. the allowed lines (canon v3): the tree's Scripts/private_names_allowed.txt
+#      holds rows path|sha256 of the exact line content; a hit passes only in
+#      that file on that exact line; every row must match exactly one hit line
+#      (stale and duplicated are red); a malformed row is red by row number; a
+#      missing data file is red; a comments-only file allows nothing
+#  20. canon v4: a file with a canon marker in its first 40 lines (line 40
+#      yes, line 41 no) is checked against every listed name, the own name
+#      included, because a canon file is copied to every site and to public
+#      forsgren; a file without the marker and --message keep the own-name
+#      exception; a canon file with no listed name passes
+#  21. CI fails closed: with FORSGREN_PRIVATE_NAMES_FILE set to the sentinel
+#      /dev/null/ci-reads-only-the-secret the secret is used when present, and
+#      the run is exit 2 when it is missing, whether or not a valid list sits
+#      in the home directory; without the sentinel the local fallback works
+#  22. canon v5, bytes not characters, run under a UTF-8 locale: a name on a
+#      line with a curly quote and an e-acute is red; a name after a byte
+#      invalid in UTF-8 on the same line is red; a canon file holding such a
+#      byte keeps its canon rule; a binary file passes without any tool
+#      printing `illegal byte sequence`; a tool that fails during the scan is
+#      exit 2 naming the file by number; mutation proof: the old command shape
+#      (grep and sed under the caller's locale) misses the name
 # Mutation proof: a copy of the gate that prints the matched line must reveal
 # the name, so the no-name assertion can fail.
 
@@ -136,6 +157,7 @@ new_repo() {
   mkdir -p "$REPO"
   git -C "$REPO" init -q
   write_file "main.go" $'package main\n\nfunc main() {}\n' track
+  write_file "Scripts/private_names_allowed.txt" $'# nothing is allowed here\n' track
 }
 
 # write_file <path> <content> [track]: writes a file; `track` git-adds it.
@@ -379,7 +401,9 @@ run_file "$NAMES_FILE"
 want_green_ok "an ignored untracked file is not judged (git add -A skips it)"
 
 new_repo "nothing-tracked"
-git -C "$REPO" rm -q -f main.go
+git -C "$REPO" rm -q -f main.go Scripts/private_names_allowed.txt
+printf 'Scripts/private_names_allowed.txt\n' > "${REPO}/.git/info/exclude"
+write_file "Scripts/private_names_allowed.txt" $'# nothing is allowed here\n'
 run_file "$NAMES_FILE"
 want_exit "a repository with no files at all is exit 2: the scan read nothing" 2 "no tracked or untracked files"
 
@@ -547,7 +571,7 @@ new_repo "extra-mutants"
 write_file "docs/notes.md" $'initech-vault\nacme-secret-repo\n' track
 EXTRA_IGNORED="${TMP}/mutant-ignore/Scripts/check_private_names.sh"
 if selftest_mutant "$GATE" "$EXTRA_IGNORED" "s/^  LIST=\"\${LIST}\".*\$/  :/"; then
-  cp Scripts/lib_private_names.sh "$(dirname "$EXTRA_IGNORED")/"
+  cp Scripts/lib_private_names.sh Scripts/lib_sha256.sh "$(dirname "$EXTRA_IGNORED")/"
   capture env -u FORSGREN_PRIVATE_NAMES -u FORSGREN_PRIVATE_NAMES_EXTRA HOME="$EMPTY_HOME" \
     FORSGREN_PRIVATE_NAMES_FILE="$NAMES_FILE" FORSGREN_PRIVATE_NAMES_EXTRA_FILE="$EXTRA_FILE" "$EXTRA_IGNORED" "$REPO"
   if grep -qF "docs/notes.md:1" <<< "$OUT"; then
@@ -558,7 +582,7 @@ if selftest_mutant "$GATE" "$EXTRA_IGNORED" "s/^  LIST=\"\${LIST}\".*\$/  :/"; t
 fi
 EXTRA_REPLACES="${TMP}/mutant-replace/Scripts/check_private_names.sh"
 if selftest_mutant "$GATE" "$EXTRA_REPLACES" "s/^  LIST=\"\${LIST}\".*\$/  LIST=\"\${EXTRA}\"/"; then
-  cp Scripts/lib_private_names.sh "$(dirname "$EXTRA_REPLACES")/"
+  cp Scripts/lib_private_names.sh Scripts/lib_sha256.sh "$(dirname "$EXTRA_REPLACES")/"
   capture env -u FORSGREN_PRIVATE_NAMES -u FORSGREN_PRIVATE_NAMES_EXTRA HOME="$EMPTY_HOME" \
     FORSGREN_PRIVATE_NAMES_FILE="$NAMES_FILE" FORSGREN_PRIVATE_NAMES_EXTRA_FILE="$EXTRA_FILE" "$EXTRA_REPLACES" "$REPO"
   if grep -qF "docs/notes.md:2" <<< "$OUT"; then
@@ -576,7 +600,7 @@ write_file "docs/notes.md" $'see acme-secret-repo for details\n' track
 MUTANT="${TMP}/mutant/Scripts/check_private_names.sh"
 if selftest_mutant "$GATE" "$MUTANT" "s/lineno=\${hit%%:\*}/lineno=\$hit/"; then
   # The gate sources its list parser from beside itself; so does the mutant.
-  cp Scripts/lib_private_names.sh "$(dirname "$MUTANT")/"
+  cp Scripts/lib_private_names.sh Scripts/lib_sha256.sh "$(dirname "$MUTANT")/"
   run_file_with "$MUTANT" "$NAMES_FILE"
   if [[ "$RC" -eq 1 ]] && reveals "$NAME_A"; then
     echo "  ok: mutation proof: a gate that prints the matched line fails the no-name assertion"
@@ -623,6 +647,72 @@ for url in "https://example.invalid/acme/acme-secret-repo.git" "https://example.
   want_not_said "own name ${own_url} message" "$NAME_A"
 done
 
+# 19. the allowed lines (canon v3). allow_row <path> <line>: the row
+# path|sha256 of the exact line content (no trailing newline).
+allow_row() {
+  printf '%s|%s\n' "$1" "$(printf '%s' "$2" | shasum -a 256 | awk '{ print $1 }')"
+}
+ALLOWED_LINE="probe path initech-vault/probe"
+NAMES_ALLOW="${TMP}/names-allow"
+printf 'initech-vault\n' > "$NAMES_ALLOW"
+set_allowed() { write_file "Scripts/private_names_allowed.txt" "$1"; }
+
+new_repo "allow-ok"
+write_file "src/probe.txt" "${ALLOWED_LINE}"$'\nother\n' track
+set_allowed "$(printf '# header\n\n'; allow_row "src/probe.txt" "$ALLOWED_LINE")"$'\n'
+run_file "$NAMES_ALLOW"
+want_green_ok "allowed lines: an allowed exact line passes"
+want_not_said "allowed lines, pass" "initech-vault"
+
+new_repo "allow-moved"
+write_file "src/other.txt" "${ALLOWED_LINE}"$'\n' track
+set_allowed "$(allow_row "src/probe.txt" "$ALLOWED_LINE")"$'\n'
+run_file "$NAMES_ALLOW"
+want_red "allowed lines: the same line in another file is red" "src/other.txt:1"
+want_red "allowed lines: the row of the moved line is stale" "is stale"
+want_not_said "allowed lines, moved" "initech-vault"
+
+new_repo "allow-dup"
+write_file "src/probe.txt" "${ALLOWED_LINE}"$'\n' track
+write_file "src/copy.txt" "${ALLOWED_LINE}"$'\n' track
+set_allowed "$(allow_row "src/probe.txt" "$ALLOWED_LINE")"$'\n'
+run_file "$NAMES_ALLOW"
+want_red "allowed lines: a line hash on two lines is red" "is duplicated"
+want_red "allowed lines: the second copy is red" "src/copy.txt:1"
+want_not_said "allowed lines, duplicated" "initech-vault"
+
+new_repo "allow-changed"
+write_file "src/probe.txt" "${ALLOWED_LINE}x"$'\n' track
+set_allowed "$(allow_row "src/probe.txt" "$ALLOWED_LINE")"$'\n'
+run_file "$NAMES_ALLOW"
+want_red "allowed lines: a line changed by one character is red" "src/probe.txt:1"
+want_red "allowed lines: the row of the changed line is stale" "is stale"
+
+new_repo "allow-stale"
+write_file "src/probe.txt" $'harmless\n' track
+set_allowed "$(allow_row "src/probe.txt" "$ALLOWED_LINE")"$'\n'
+run_file "$NAMES_ALLOW"
+want_red "allowed lines: a row that matches no line is red" "row #1 is stale"
+
+new_repo "allow-malformed"
+write_file "src/probe.txt" $'harmless\n' track
+set_allowed $'# header\nsrc/probe.txt|not-a-hash\n'
+run_file "$NAMES_ALLOW"
+want_red "allowed lines: a malformed row is red, named by its row number" "row #2 is malformed"
+
+new_repo "allow-missing"
+git -C "$REPO" rm -q -f Scripts/private_names_allowed.txt
+run_file "$NAMES_ALLOW"
+want_exit "allowed lines: a missing data file is red (exit 2)" 2 "private_names_allowed.txt is missing"
+
+new_repo "allow-empty"
+write_file "src/probe.txt" $'harmless\n' track
+run_file "$NAMES_ALLOW"
+want_green_ok "allowed lines: a comments-only data file with no hits passes"
+write_file "src/probe.txt" "${ALLOWED_LINE}"$'\n' track
+run_file "$NAMES_ALLOW"
+want_red "allowed lines: a comments-only data file allows nothing" "src/probe.txt:1"
+
 new_repo "own-other"
 git -C "$REPO" remote add origin "https://example.invalid/acme/acme-secret-repo.git"
 write_file "docs/notes.md" $'acme-secret-repo\nsee globex-internal here\n' track
@@ -647,7 +737,7 @@ write_file "docs/notes.md" $'acme-secret-repo\n' track
 OWN_MUTANT="${TMP}/mutant-own/Scripts/check_private_names.sh"
 # shellcheck disable=SC2016
 if selftest_mutant "$GATE" "$OWN_MUTANT" 's/^  own="\$(origin_repo_name \.)" || return 0$/  return 0/'; then
-  cp Scripts/lib_private_names.sh "$(dirname "$OWN_MUTANT")/"
+  cp Scripts/lib_private_names.sh Scripts/lib_sha256.sh "$(dirname "$OWN_MUTANT")/"
   OWN_GATE="$OWN_MUTANT" run_own "$REPO"
   if [[ "$RC" -eq 1 ]] && grep -qF "docs/notes.md:1" <<< "$OUT"; then
     echo "  ok: mutation proof: a gate that does not leave the own name out is red on the own name"
@@ -658,6 +748,130 @@ if selftest_mutant "$GATE" "$OWN_MUTANT" 's/^  own="\$(origin_repo_name \.)" || 
   want_green_ok "mutation proof: the real gate, on the same repository, passes"
 fi
 OWN_GATE=""
+
+# 20. canon v4: a canon-marked file is checked against the own name too.
+CANON_LINE="# canon: probe_file v1"
+# canon_filler <n>: n harmless lines.
+canon_filler() { local i; for ((i = 1; i <= $1; i++)); do printf 'filler %s\n' "$i"; done; }
+
+# canon_repo <name> <file-content>: a repository whose own name is NAME_A,
+# with Scripts/probe.sh tracked.
+canon_repo() {
+  new_repo "$1"
+  git -C "$REPO" remote add origin "https://example.invalid/acme/acme-secret-repo.git"
+  write_file "Scripts/probe.sh" "$2"$'\n' track
+}
+
+canon_repo "canon-own" "$(printf '#!/usr/bin/env bash\n%s\nsee acme-secret-repo\n' "$CANON_LINE")"
+run_own "$REPO"
+want_red "canon v4: a canon file with its own repository's name is red" "Scripts/probe.sh:3"
+want_not_said "canon own name" "$NAME_A" "$NAME_B"
+
+canon_repo "noncanon-own" "$(printf '#!/usr/bin/env bash\n# not a marker\nsee acme-secret-repo\n')"
+run_own "$REPO"
+want_green_ok "canon v4: a non-canon file with its own name still passes"
+
+canon_repo "canon-other" "$(printf '#!/usr/bin/env bash\n%s\nsee globex-internal\n' "$CANON_LINE")"
+run_own "$REPO"
+want_red "canon v4: a canon file with another private name is red" "Scripts/probe.sh:3"
+want_not_said "canon other name" "$NAME_A" "$NAME_B"
+
+canon_repo "canon-line-40" "$(canon_filler 39; printf '%s\nsee acme-secret-repo\n' "$CANON_LINE")"
+run_own "$REPO"
+want_red "canon v4: a marker on line 40 is recognised" "Scripts/probe.sh:41"
+
+canon_repo "canon-line-41" "$(canon_filler 40; printf '%s\nsee acme-secret-repo\n' "$CANON_LINE")"
+run_own "$REPO"
+want_green_ok "canon v4: a marker on line 41 is not recognised"
+
+canon_repo "canon-clean" "$(printf '#!/usr/bin/env bash\n%s\nnothing private\n' "$CANON_LINE")"
+run_own "$REPO"
+want_green_ok "canon v4: a canon file with no private name passes"
+
+# 22. canon v5: bytes, not characters. The gate runs here under a UTF-8
+# locale, the shell locale of a Mac, where BSD grep stops matching a line at
+# its first byte that is not valid UTF-8 and BSD sed stops with `illegal byte
+# sequence`. The gate must compare every byte whatever the caller's locale.
+UTF8_LOCALE="C.UTF-8"
+if ! grep -qx -- "C.UTF-8" <<< "$(locale -a 2>/dev/null || true)"; then
+  UTF8_LOCALE="en_US.UTF-8"
+fi
+# run_utf8 <repo>: run_own under the UTF-8 locale.
+run_utf8() {
+  capture env -u FORSGREN_PRIVATE_NAMES LC_ALL="$UTF8_LOCALE" HOME="$EMPTY_HOME" \
+    FORSGREN_PRIVATE_NAMES_FILE="$NAMES_FILE" "${OWN_GATE:-$GATE}" "$1"
+}
+
+new_repo "utf8-line"
+write_file "docs/notes.md" $'caf\xc3\xa9 \xe2\x80\x9cglobex-internal\xe2\x80\x9d\n' track
+run_utf8 "$REPO"
+want_red "canon v5: a name on a line with a curly quote and an e-acute is red" "docs/notes.md:1"
+want_not_said "canon v5 UTF-8 line" "$NAME_A" "$NAME_B"
+
+new_repo "invalid-byte-line"
+write_file "docs/notes.md" $'ok\nbad \xff byte then globex-internal\n' track
+run_utf8 "$REPO"
+want_red "canon v5: a name after a byte invalid in UTF-8, on the same line, is red" "docs/notes.md:2"
+want_not_said "canon v5 invalid byte" "$NAME_A" "$NAME_B"
+if grep -qF "illegal byte sequence" <<< "$OUT"; then
+  fail "canon v5: a byte invalid in UTF-8 still makes a tool print 'illegal byte sequence'. Output: ${OUT}"
+else
+  echo "  ok: canon v5: no tool prints 'illegal byte sequence'"
+fi
+
+canon_repo "canon-invalid-byte" "$(printf '#!/usr/bin/env bash\n%s\n# \xff\nsee acme-secret-repo\n' "$CANON_LINE")"
+run_utf8 "$REPO"
+want_red "canon v5: a canon file holding a byte invalid in UTF-8 is still canon (own name red)" "Scripts/probe.sh:4"
+
+canon_repo "binary-clean" "$(printf '\x89PNG\r\n\xff\xfe\x01 no name\n')"
+run_utf8 "$REPO"
+want_green_ok "canon v5: a binary file with no listed name passes, quietly"
+want_not_said "canon v5 binary" "illegal byte sequence"
+
+# A tool that fails during the scan fails the gate: exit 2, the file by its
+# number, never a pass. The shim's head fails for every file.
+new_repo "tool-error"
+write_file "docs/notes.md" $'harmless\n' track
+SHIM="${TMP}/shim-head"
+mkdir -p "$SHIM"
+printf '#!/bin/sh\necho "head: simulated failure" >&2\nexit 3\n' > "${SHIM}/head"
+chmod +x "${SHIM}/head"
+capture env -u FORSGREN_PRIVATE_NAMES PATH="${SHIM}:${PATH}" HOME="$EMPTY_HOME" \
+  FORSGREN_PRIVATE_NAMES_FILE="$NAMES_FILE" "$GATE" "$REPO"
+want_exit "canon v5: a tool error during the scan is exit 2, naming the file by number" 2 "tracked path #1 could not be scanned"
+
+# Mutation proof: the old command shape (grep and sed under the caller's
+# locale) misses the name after the invalid byte, so the case above catches it.
+new_repo "locale-mutant"
+write_file "docs/notes.md" $'bad \xff byte then globex-internal\n' track
+LOCALE_MUTANT="${TMP}/mutant-locale/Scripts/check_private_names.sh"
+if selftest_mutant "$GATE" "$LOCALE_MUTANT" 's/^export LC_ALL=C$/:/'; then
+  cp Scripts/lib_private_names.sh Scripts/lib_sha256.sh "$(dirname "$LOCALE_MUTANT")/"
+  OWN_GATE="$LOCALE_MUTANT" run_utf8 "$REPO"
+  if grep -qF "docs/notes.md:1 names a private name" <<< "$OUT"; then
+    fail "mutation proof: a gate under the caller's UTF-8 locale still found the name after the invalid byte (exit ${RC}). Output: ${OUT}"
+  else
+    echo "  ok: mutation proof: a gate under the caller's UTF-8 locale misses the name after the invalid byte"
+  fi
+  run_utf8 "$REPO"
+  want_red "mutation proof: the real gate, on the same repository, finds it" "docs/notes.md:1 names a private name"
+fi
+OWN_GATE=""
+
+# 21. CI fails closed. The sentinel names a file that cannot exist.
+CI_SENTINEL="/dev/null/ci-reads-only-the-secret"
+new_repo "ci-clean"
+write_file "docs/notes.md" $'see acme-secret-repo\n' track
+capture env HOME="$EMPTY_HOME" FORSGREN_PRIVATE_NAMES_FILE="$CI_SENTINEL" FORSGREN_PRIVATE_NAMES="$NAMES_ENV" "$GATE" "$REPO"
+want_red "CI: the secret present is used, with the sentinel set" "docs/notes.md:1"
+want_not_said "CI secret present" "$NAME_A" "$NAME_B"
+capture env -u FORSGREN_PRIVATE_NAMES HOME="$DEFAULT_HOME" FORSGREN_PRIVATE_NAMES_FILE="$CI_SENTINEL" "$GATE" "$REPO"
+want_exit "CI: secret missing, sentinel set, a valid local list present: exit 2" 2 "does not exist"
+want_not_said "CI secret missing, local list" "$NAME_A" "$NAME_B"
+capture env -u FORSGREN_PRIVATE_NAMES HOME="$EMPTY_HOME" FORSGREN_PRIVATE_NAMES_FILE="$CI_SENTINEL" "$GATE" "$REPO"
+want_exit "CI: secret missing, sentinel set, no local list: exit 2" 2 "does not exist"
+capture env -u FORSGREN_PRIVATE_NAMES -u FORSGREN_PRIVATE_NAMES_FILE HOME="$DEFAULT_HOME" "$GATE" "$REPO"
+want_red "local run without the sentinel: the local list fallback still works" "docs/notes.md:1"
 
 selftest_end "the private-names gate does not keep listed names out of tracked files, or passes without a list, or fails an emptied secret" \
   "private-names gate is red with file:line (never the name) on a listed name, case-insensitively and as a substring, reads its list from a file or from env, passes an existing names file with no names, and is exit 2 when no list, an env list with no names, a missing names file or no tracked file is there"

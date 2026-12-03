@@ -859,7 +859,8 @@ made by hand never pass through it, so the second job of `dco.yml`
 (**Private names in commit messages**) judges the message of every commit a
 pull request or a push to `main` brings with the same matcher and list as the
 private names gate: `Scripts/check_commit_messages.sh` sends each message, on
-stdin, to `Scripts/check_private_names.sh --message -` (canon v2, unchanged:
+stdin, to `Scripts/check_private_names.sh --message -` (canon v5, forsgren#733; the
+job checks out `Scripts/lib_sha256.sh` beside it, which the gate sources:
 the list from the Actions secrets `FORSGREN_PRIVATE_NAMES` and
 `FORSGREN_PRIVATE_NAMES_EXTRA`, a case-insensitive substring match, the
 repository's own name left out). A hit is red and names the short sha and the

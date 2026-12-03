@@ -382,10 +382,14 @@ the Lint gates job would have no way to install a tool"
     # test is Scripts/test_npm_sync_install.sh (cases 12 to 15), an order row.
     #
     # The consumer must source it: npm_sync_install.sh, sfl's pre-flight, takes
-    # the lockfile hash of its stamp from it.
+    # the lockfile hash of its stamp from it. The private-names gate (canon v5,
+    # forsgren#733) sources it too, so dco.yml's commit-message job must check
+    # it out beside the gate, or the sparse checkout would stop the gate.
     lib_sha256.sh)
       runs_script "Scripts/npm_sync_install.sh" "$base" \
         || fail "${base} holds sha256_of and Scripts/npm_sync_install.sh never sources it — that script would take its sha256 some other way, and shasum is missing on Git for Windows"
+      [[ "$(grep -cE '^[[:space:]]+Scripts/lib_sha256\.sh$' "$DCO_WF")" -eq 1 ]] \
+        || fail "${base} is sourced by Scripts/check_private_names.sh and ${DCO_WF} does not check it out in the commit-message job — the job would stop on a missing file"
       return 0
       ;;
 

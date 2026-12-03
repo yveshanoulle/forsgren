@@ -1,0 +1,17 @@
+# Scripts/private_names_allowed.txt
+#
+# The lines the private-names gate (Scripts/check_private_names.sh, canon v3
+# and later) lets pass although they name a listed private name. One row per
+# line:
+#
+#   path|sha256
+#
+# path is the file's path in the repository; sha256 is the lowercase hex
+# SHA-256 of the exact line content, without its trailing newline. A hit
+# passes only in that file, on that exact line. Every row must match exactly
+# one line in the tree: a row that matches no line is red (stale), a hash on
+# two or more lines is red (duplicated), a malformed row is red. Never write a
+# name here.
+#
+# forsgren is public: no line may name a private repository, so this file
+# allows nothing (forsgren#733). It must exist: a missing file is exit 2.

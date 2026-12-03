@@ -67,7 +67,17 @@ forsgren#570):
   names `file:line`, or `tracked path #N in git ls-files`, and never the
   name, so the gate's own output reveals none. The repository's own name (the
   basename of its `origin` remote, ignoring case) is left out of the list, in the
-  scan and in `--message` (canon v2, forsgren#241); no origin keeps every name. A commit message is checked too:
+  scan and in `--message` (canon v2, forsgren#241); no origin keeps every name.
+  A canon-marked file (a `# canon: <name> v<N>` line in its first 40 lines)
+  is checked against every listed name, the own name included, since it is
+  copied to other repositories (canon v4). A content hit passes only when
+  `Scripts/private_names_allowed.txt` lists its file and the sha256 of its exact
+  line (canon v3; comments only in forsgren, so nothing is allowed; a missing
+  file is exit 2). The gate compares bytes, not characters: it runs under
+  `LC_ALL=C` whatever the caller's locale, so a name after a byte that is not
+  valid UTF-8 is still found and a binary file prints no `illegal byte
+  sequence`; a head, sed or grep that fails while a path is scanned is exit 2,
+  `tracked path #N could not be scanned` (canon v5, forsgren#733). A commit message is checked too:
   `FBP.sh` hands it to `Scripts/check_private_names.sh --message -` (the
   same list and matching, the message on stdin, never in a file an interrupt
   could leave behind, no repository scan) first of all, and on

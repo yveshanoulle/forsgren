@@ -52,7 +52,7 @@ LISTER="./Scripts/dco_push_commits.sh"
 PRLIST="./Scripts/dco_pr_commits.sh"
 NAME_A="acme-secret-repo"
 NAME_B="globex-internal"
-for file in "$CHECK" "$LISTER" "$PRLIST" Scripts/check_private_names.sh Scripts/lib_private_names.sh; do
+for file in "$CHECK" "$LISTER" "$PRLIST" Scripts/check_private_names.sh Scripts/lib_private_names.sh Scripts/lib_sha256.sh; do
   [[ -f "$file" ]] || selftest_abort "${file} does not exist"
 done
 
@@ -305,7 +305,7 @@ unset GH_MODE
 # The mutant needs the gate and its library beside it.
 MUTANT="$TMP/mutant-last/Scripts/check_commit_messages.sh"
 if selftest_mutant "$CHECK" "$MUTANT" 's/^for ((i = 0; i < total; i++)); do$/for ((i = total - 1; i < total; i++)); do/'; then
-  cp Scripts/check_private_names.sh Scripts/lib_private_names.sh "$TMP/mutant-last/Scripts/"
+  cp Scripts/check_private_names.sh Scripts/lib_private_names.sh Scripts/lib_sha256.sh "$TMP/mutant-last/Scripts/"
   capture "$MUTANT" "$TMP/range.txt"
   if [[ "$RC" -eq 0 ]]; then
     echo "  ok: mutation proof: judging only the last commit, case 1 is green, so it is red because every commit is judged"
