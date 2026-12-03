@@ -1,5 +1,6 @@
 # yamllint and its two dependencies, pinned with the sha256 of the wheels
-# PyPI publishes (forsgren#427). Read by Scripts/install_tools_linux.sh through
+# PyPI publishes (forsgren#427). Read by the repository's Linux tool installer
+# (in forsgren, install_tools_linux.sh) through
 # `pip install --require-hashes --only-binary=:all: --no-deps`, so a wheel that
 # is not listed, or whose bytes differ, is refused. PyYAML lists the
 # manylinux x86_64 wheels of the Python versions a hosted Ubuntu image has had

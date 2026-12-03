@@ -28,7 +28,8 @@
 # lock changed. bin/yamllint there is a wrapper that runs `python -m yamllint`
 # of that venv.
 #
-# Linux (the CI lint job): Scripts/install_tools_linux.sh has ALREADY built the
+# Linux (the CI lint job): the repository's Linux tool installer (in forsgren,
+# install_tools_linux.sh) has ALREADY built the
 # pinned venv from Scripts/linux_yamllint_requirements.txt and put its
 # yamllint on PATH (a link to .../yamllint-venv/bin/yamllint). That one is
 # reused, once it reports the version the lock pins, and a second venv is not
