@@ -87,6 +87,15 @@ alone), and its report job's last step the result (status completed, the
 conclusion, `cancelled` when a job was cancelled, and its checks). A run
 without a checks count sends its result without checks, never a 0, and its
 step is red with the named error.
+Quality's checks can be split for the maintainer's dashboard: with the
+repository variable `REPORT_SEND_TESTS` set to `on`, `checks` is the gate
+checks alone and a further key `tests` is the Go tests count (tests plus
+checks is the Total checks row); a run with no Go tests count sends no
+`tests` key, its checks stay the total, and the step is red with the named
+error. The variable is unset by default, and then nothing changes: `checks`
+is the Total checks number and no `tests` key is sent. Order of rollout: the
+receiving repository refuses unknown keys, so set the variable only after
+the receiver accepts `tests` on its main.
 It needs the repository secret `REPORT_TARGET_REPO`
 (`owner/name`) and the secret `REPORT_DISPATCH_TOKEN`, a fine-grained token with
 Contents read and write on that repository only; without either nothing is sent,
@@ -660,6 +669,10 @@ and POST, so its total needs one row that reported, while Quality's keeps
 needing both phases. `--checks` prints the number alone (passed and failed)
 for the report dispatch below, and fails with a named error, never a 0, when
 the total does not exist.
+`--tests` prints the Go tests count alone and `--gate-checks` the Total
+checks without the Go tests, so tests plus gate checks is the Total checks
+row; `--tests` fails named, never a 0, when the Go tests gate reported no
+test.
 
 **From a red CI row to a local run.** A CI row carries the label sfl prints,
 and the order file names the script and phase behind it:

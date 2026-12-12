@@ -9,7 +9,7 @@
 # stays green.
 #
 # Usage: Scripts/dispatch_report.sh selftests <status> <conclusion> <tests> <total> [<checks>]
-#        Scripts/dispatch_report.sh quality <status> <conclusion> [<checks>]
+#        Scripts/dispatch_report.sh quality <status> <conclusion> [<checks> [<tests>]]
 #
 #   kind        what is reported: selftests (the Self-tests run) or quality
 #               (the Quality run: its start, quality in_progress "", and its
@@ -25,6 +25,19 @@
 #               7 digits without a leading zero. Never XX: a run without a
 #               count sends no checks (the receiver keeps its last value).
 #               Only when completed.
+#   tests       (quality, the fifth argument, only after checks) the Go tests
+#               that ran (render_quality_summary.sh --tests): the same shape
+#               as checks, 0 or 1 to 7 digits without a leading zero. Never
+#               XX: a run without the count sends no tests key. Only when
+#               completed. With it, checks is the gate checks alone
+#               (render_quality_summary.sh --gate-checks) and tests + checks
+#               is the Total checks row.
+#               ORDER OF ROLLOUT: the receiving repository accepts the key
+#               `tests` only after its change is on its main, and refuses
+#               unknown keys. So quality.yml sends it only when the
+#               repository variable REPORT_SEND_TESTS is `on` (default
+#               unset: checks stays the Total checks number, no tests key,
+#               as before). Set the variable once the receiver is on main.
 #   REPORT_TARGET_REPO     env: the receiving repository, owner/name (the
 #                          repository secret of that name, so the run log masks it). Not written in
 #                          this repository's code, so nothing here names it.
@@ -40,7 +53,7 @@
 #    "conclusion":...,"tests":...,"total":...[,"checks":...]}}
 # or, for quality, {"kind":"quality","status":"in_progress"} at the start (no
 # conclusion), {"kind":"quality","status":"completed","conclusion":...[,
-# "checks":...]} at the end (every value a string; the receiver accepts
+# "checks":...[,"tests":...]]} at the end (every value a string; the receiver accepts
 # nothing else) and
 # requires HTTP 204. The arguments are checked before anything is sent, so
 # the payload only ever holds these fixed shapes. The token goes to curl as a header
@@ -66,10 +79,11 @@ bad() {
 
 kind="${1-}"
 [[ " ${KINDS} " == *" ${kind} "* && -n "$kind" ]] || bad "unknown kind '${kind}' (one of: ${KINDS})"
-tests=""; total=""; checks=""; has_checks=false
+tests=""; total=""; checks=""; has_checks=false; has_tests=false
 if [[ "$kind" == "quality" ]]; then
-  [[ "$#" -eq 3 || "$#" -eq 4 ]] || bad "three arguments: quality <status> <conclusion>, or four with <checks>, got $#"
+  [[ "$#" -ge 3 && "$#" -le 5 ]] || bad "three arguments: quality <status> <conclusion>, or four with <checks>, or five with <checks> <tests>, got $#"
   base=3
+  if [[ "$#" -eq 5 ]]; then tests="$5"; has_tests=true; fi
 else
   [[ "$#" -eq 5 || "$#" -eq 6 ]] || bad "five arguments: <kind> <status> <conclusion> <tests> <total>, or six with <checks>, got $#"
   base=5
@@ -77,7 +91,8 @@ else
 fi
 status="$2"; conclusion="$3"
 if [[ "$#" -gt "$base" ]]; then
-  checks="${!#}"; has_checks=true
+  if [[ "$has_tests" == "true" ]]; then checks="$4"; else checks="${!#}"; fi
+  has_checks=true
   [[ "$status" == "completed" ]] || bad "only a completed run has checks (got '${status}')"
 fi
 case "$status" in
@@ -96,6 +111,8 @@ if [[ "$kind" == "selftests" ]]; then
 fi
 [[ "$has_checks" == "false" || "$checks" =~ ^(0|[1-9][0-9]{0,6})$ ]] \
   || bad "checks '${checks}' (0, or 1 to 7 digits without a leading zero; never XX)"
+[[ "$has_tests" == "false" || "$tests" =~ ^(0|[1-9][0-9]{0,6})$ ]] \
+  || bad "tests '${tests}' (0, or 1 to 7 digits without a leading zero; never XX)"
 
 if [[ -z "${REPORT_TARGET_REPO:-}" ]]; then
   echo "::warning::dispatch_report: the secret REPORT_TARGET_REPO is not set; the ${kind} outcome was not sent"
@@ -117,6 +134,10 @@ elif [[ "$kind" == "quality" ]]; then
   if [[ "$has_checks" == "true" ]]; then
     fields+="$(printf ',"checks":"%s"' "$checks")"
     what="checks ${checks}"
+    if [[ "$has_tests" == "true" ]]; then
+      fields+="$(printf ',"tests":"%s"' "$tests")"
+      what+=", tests ${tests}"
+    fi
   fi
 else
   fields="$(printf '"kind":"%s","status":"%s","conclusion":"%s","tests":"%s","total":"%s"' "$kind" "$status" "$conclusion" "$tests" "$total")"

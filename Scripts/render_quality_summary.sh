@@ -60,7 +60,8 @@
 # case lines are in a format the grammar does not know is named, not
 # counted silently.
 #
-# Usage: Scripts/render_quality_summary.sh [--selftests] [--checks]
+# Usage: Scripts/render_quality_summary.sh [--selftests]
+#          [--checks | --tests | --gate-checks]
 #          <rows-file> <details-dir> [order-file]
 #   Either path may be empty or missing (the job stopped before quality.yml's
 #   Start report step); the block still renders.
@@ -75,6 +76,18 @@
 #                the number of the Total checks cell) for a report dispatch
 #                (Scripts/dispatch_report.sh). A total that does not exist
 #                is a named ::error:: on stderr and exit 1, never a 0.
+#   --tests      print only the number of Go tests that ran (the Go tests
+#                gate's `--- PASS:`/`--- FAIL:` lines, or its OK line's
+#                count: the same count case_counts adds to the total). A run
+#                where the gate did not report, or reported no test, is a
+#                named ::error:: and exit 1, never a 0 (the gate counted as
+#                one check, itself, is not a Go test).
+#   --gate-checks print only the gate checks: the Total checks number minus
+#                the Go tests, so --tests + --gate-checks is exactly
+#                --checks when a tests count exists. Without a tests count
+#                it is --checks (nothing to subtract). The dispatch sends
+#                these as `checks` and `tests` once REPORT_SEND_TESTS is on
+#                (Scripts/dispatch_report.sh, quality.yml).
 #
 # Writes Markdown to stdout and exits 0 on whatever it is given, as the
 # report renderer does: a summary that fails turns a run's page red for a
@@ -89,16 +102,20 @@ cd "$(dirname "$0")/.." || exit 1
 
 VIEW="quality"
 CHECKS_ONLY=false
+TESTS_ONLY=false
+GATE_CHECKS_ONLY=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --selftests) VIEW="selftests"; shift ;;
     --checks) CHECKS_ONLY=true; shift ;;
+    --tests) TESTS_ONLY=true; shift ;;
+    --gate-checks) GATE_CHECKS_ONLY=true; shift ;;
     *) break ;;
   esac
 done
 
 if [ "$#" -lt 2 ]; then
-  echo "usage: render_quality_summary.sh [--selftests] [--checks] <rows-file> <details-dir> [order-file]" >&2
+  echo "usage: render_quality_summary.sh [--selftests] [--checks|--tests|--gate-checks] <rows-file> <details-dir> [order-file]" >&2
   exit 64
 fi
 
@@ -364,9 +381,13 @@ checks_passed=0
 checks_failed=0
 unknown_gates=0
 unknown_labels=""
+go_tests=0
 while IFS='|' read -r label mark; do
   [ -n "$label" ] || continue
   read -r cp cf cu <<< "$(case_counts "$label")"
+  # The Go tests the gate really counted, before the fallbacks below add the
+  # gate itself as a check: those are gate checks, never Go tests.
+  [ "$label" = "Go tests" ] && go_tests=$((cp + cf))
   # A gate with no case line is one check, itself; a red gate with no
   # failed case line (red for a tree it changed, say) adds itself as failed.
   if [ "$((cp + cf))" -eq 0 ]; then
@@ -437,6 +458,27 @@ if [ "$CHECKS_ONLY" = "true" ]; then
     exit 1
   fi
   echo "$((checks_passed + checks_failed))"
+  exit 0
+fi
+
+# --tests: the Go tests count, or a named failure; never a 0.
+if [ "$TESTS_ONLY" = "true" ]; then
+  if [ "$go_tests" -eq 0 ]; then
+    echo "::error::render_quality_summary: no tests count: the Go tests gate reported no test (the ${VIEW} view); nothing to report, and never a 0" >&2
+    exit 1
+  fi
+  echo "$go_tests"
+  exit 0
+fi
+
+# --gate-checks: the Total checks number without the Go tests.
+if [ "$GATE_CHECKS_ONLY" = "true" ]; then
+  checks_absent="$(total_absent)"
+  if [ -n "$checks_absent" ]; then
+    echo "::error::render_quality_summary: no checks count: ${checks_absent} have no count (the ${VIEW} view); nothing to report, and never a 0" >&2
+    exit 1
+  fi
+  echo "$((checks_passed + checks_failed - go_tests))"
   exit 0
 fi
 

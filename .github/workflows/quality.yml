@@ -832,6 +832,17 @@ jobs:
       # the number is main's (and a fork's run has no secret). Optional:
       # without REPORT_TARGET_REPO or REPORT_DISPATCH_TOKEN it warns and stays
       # green; a refused send is red. The two secrets are this step's env only.
+      #
+      # THE SPLIT, behind the repository variable REPORT_SEND_TESTS. The
+      # receiver (strict: it refuses unknown keys) accepts the key `tests`
+      # only after its own change is on its main. So with the variable unset
+      # (the default) nothing changes: checks is the Total checks number, no
+      # tests key. Once the receiver is on main, set the variable to `on`:
+      # then checks = the gate checks alone (--gate-checks: the Total checks
+      # number minus the Go tests) and tests = the Go tests (--tests), so
+      # tests + checks is the Total checks row. A run with no Go tests count
+      # sends no tests key (never a 0), with checks as the total, and the
+      # step is red with the named error.
       - name: Report the checks
         if: always() && github.event_name != 'pull_request'
         shell: bash
@@ -843,13 +854,25 @@ jobs:
           QS_WORKFLOWS_RESULT: ${{ needs.workflows.result }}
           REPORT_TARGET_REPO: ${{ secrets.REPORT_TARGET_REPO }}
           REPORT_DISPATCH_TOKEN: ${{ secrets.REPORT_DISPATCH_TOKEN }}
+          REPORT_SEND_TESTS: ${{ vars.REPORT_SEND_TESTS }}
         run: |
           set -uo pipefail
           dir="$(./Scripts/run_ci_phase.sh report-dir)"
           conclusion="$(./Scripts/merge_quality_report.sh status \
             "$QS_QUALITY_RESULT" "$QS_QUALITY_2_RESULT" "$QS_LINT_RESULT" "$QS_BROWSER_3_RESULT" "$QS_WORKFLOWS_RESULT")" || conclusion="failure"
           if checks="$(./Scripts/render_quality_summary.sh --checks "${dir}/quality_rows.md" "${dir}/quality_details" "${dir}/quality_order.txt")"; then
-            ./Scripts/dispatch_report.sh quality completed "$conclusion" "$checks"
+            if [[ "${REPORT_SEND_TESTS:-}" == "on" ]]; then
+              if tests="$(./Scripts/render_quality_summary.sh --tests "${dir}/quality_rows.md" "${dir}/quality_details" "${dir}/quality_order.txt")" \
+                && gate_checks="$(./Scripts/render_quality_summary.sh --gate-checks "${dir}/quality_rows.md" "${dir}/quality_details" "${dir}/quality_order.txt")"; then
+                ./Scripts/dispatch_report.sh quality completed "$conclusion" "$gate_checks" "$tests"
+              else
+                echo "::error::the Quality run has no tests count (see the line above); its result is sent without tests"
+                ./Scripts/dispatch_report.sh quality completed "$conclusion" "$checks" || true
+                exit 1
+              fi
+            else
+              ./Scripts/dispatch_report.sh quality completed "$conclusion" "$checks"
+            fi
           else
             echo "::error::the Quality run has no checks count (see the line above); its result is sent without checks"
             ./Scripts/dispatch_report.sh quality completed "$conclusion" || true

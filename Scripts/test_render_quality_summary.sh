@@ -433,6 +433,45 @@ if [[ "$RC" -eq 1 ]] && grep -qxF "::error::render_quality_summary: no checks co
 else
   fail "${checks_case}: exit ${RC}, output '${OUT}'"
 fi
+# The split of the report dispatch: --tests the Go tests, --gate-checks the
+# Total checks without them, and tests + gate checks IS the Total checks row.
+capture "$RENDER" --tests "${TMP}/green/rows.md" "${TMP}/green/details" "$ORDER"
+if [[ "$RC" -eq 0 && "$OUT" == "12" ]]; then echo "  ok: --tests of a green Quality run prints the 12 Go tests"; else fail "--tests of a green run: exit ${RC}, output '${OUT}'"; fi
+capture "$RENDER" --gate-checks "${TMP}/green/rows.md" "${TMP}/green/details" "$ORDER"
+if [[ "$RC" -eq 0 && "$OUT" == "12" ]]; then echo "  ok: --gate-checks of a green Quality run prints 12 (24 less 12 Go tests)"; else fail "--gate-checks of a green run: exit ${RC}, output '${OUT}'"; fi
+split_identity() {
+  local why="$1" dir="$2" t g c
+  t="$("$RENDER" --tests "${dir}/rows.md" "${dir}/details" "$ORDER" 2>/dev/null)"
+  g="$("$RENDER" --gate-checks "${dir}/rows.md" "${dir}/details" "$ORDER" 2>/dev/null)"
+  c="$("$RENDER" --checks "${dir}/rows.md" "${dir}/details" "$ORDER" 2>/dev/null)"
+  if [[ -n "$t" && -n "$g" && -n "$c" && "$((t + g))" -eq "$c" ]]; then
+    echo "  ok: identity, ${why}: tests ${t} + gate checks ${g} = Total checks ${c}"
+  else
+    fail "identity, ${why}: tests '${t}' + gate checks '${g}' is not Total checks '${c}'"
+  fi
+}
+split_identity "a green run" "${TMP}/green"
+split_identity "a red run (a failed Go test counts as a test)" "${TMP}/red"
+capture "$RENDER" --tests "${TMP}/red/rows.md" "${TMP}/red/details" "$ORDER"
+if [[ "$RC" -eq 0 && "$OUT" == "3" ]]; then echo "  ok: --tests of a red run counts passed and failed tests, 3"; else fail "--tests of a red run: exit ${RC}, output '${OUT}'"; fi
+capture "$RENDER" --gate-checks "${TMP}/red/rows.md" "${TMP}/red/details" "$ORDER"
+if [[ "$RC" -eq 0 && "$OUT" == "11" ]]; then echo "  ok: --gate-checks of a red run prints 11 (14 less 3)"; else fail "--gate-checks of a red run: exit ${RC}, output '${OUT}'"; fi
+mkdir -p "${TMP}/nogo"
+cp "${TMP}/green/rows.md" "${TMP}/nogo/rows.md"
+cp -R "${TMP}/green/details" "${TMP}/nogo/details"
+rm -f "${TMP}/nogo/details/Go_tests.md"
+capture "$RENDER" --tests "${TMP}/nogo/rows.md" "${TMP}/nogo/details" "$ORDER"
+if [[ "$RC" -eq 1 ]] && grep -qxF "::error::render_quality_summary: no tests count: the Go tests gate reported no test (the quality view); nothing to report, and never a 0" <<< "$OUT" \
+  && ! grep -qE '^[0-9]+$' <<< "$OUT"; then
+  echo "  ok: --tests without a Go tests output fails, named, with no number"
+else
+  fail "--tests without a Go tests output: exit ${RC}, output '${OUT}'"
+fi
+capture "$RENDER" --gate-checks "${TMP}/nogo/rows.md" "${TMP}/nogo/details" "$ORDER"
+nogo_total="$("$RENDER" --checks "${TMP}/nogo/rows.md" "${TMP}/nogo/details" "$ORDER" 2>/dev/null)"
+if [[ "$RC" -eq 0 && "$OUT" == "$nogo_total" ]]; then echo "  ok: --gate-checks without a tests count is the Total checks (the gate counts as one check, itself)"; else fail "--gate-checks without Go tests: exit ${RC}, output '${OUT}', total '${nogo_total}'"; fi
+capture "$RENDER" --gate-checks "${TMP}/red_pre/rows.md" "${TMP}/red_pre/details" "$ORDER"
+if [[ "$RC" -eq 1 ]] && grep -qF "no checks count: the POST gates have no count" <<< "$OUT"; then echo "  ok: --gate-checks without a POST count fails, named"; else fail "--gate-checks without a POST count: exit ${RC}, output '${OUT}'"; fi
 capture "$RENDER" --selftests --checks "${TMP}/st/none.md" "${TMP}/st/details" "$ST_ORDER"
 if [[ "$RC" -eq 1 ]] && grep -qF "no checks count: the self-test rows have no count (the selftests view)" <<< "$OUT"; then
   echo "  ok: --checks of the Self-tests view with no row reported fails, named"

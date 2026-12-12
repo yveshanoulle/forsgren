@@ -37,6 +37,9 @@
 #       eight digits, a leading space, an injection; checks on a run in
 #       progress; quality in progress with checks or a conclusion, quality
 #       completed with a bad conclusion, quality with five or two arguments
+#   D12. quality completed <conclusion> <checks> <tests>: the exact body
+#       (tests after checks); a bad tests value refused like checks; tests
+#       on a run in progress refused; six arguments refused
 #   D11. quality's start, quality in_progress "": the exact body of kind and
 #       status alone (no conclusion, no checks); quality's result without a
 #       count, quality completed <conclusion>: the exact body of kind, status
@@ -83,7 +86,7 @@
 
 # The expected request texts and the mutation texts hold a literal $, so they stay in
 # single quotes.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC1003
 set -euo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -298,9 +301,9 @@ done
 send "$SCRIPT" quality queued ""
 want_exit "D10 quality queued" 2 "::error::dispatch_report: status"
 want_no_call "D10 quality queued"
-send "$SCRIPT" quality completed success 1 2
-want_exit "D10 quality with five arguments" 2 "quality <status> <conclusion>, or four with <checks>"
-want_no_call "D10 quality with five arguments"
+send "$SCRIPT" quality completed success 1 2 3
+want_exit "D10 quality with six arguments" 2 "quality <status> <conclusion>, or four with <checks>"
+want_no_call "D10 quality with six arguments"
 send "$SCRIPT" quality in_progress
 want_exit "D10 quality with two arguments" 2 "quality <status> <conclusion>, or four with <checks>"
 want_no_call "D10 quality with two arguments"
@@ -316,6 +319,24 @@ for c in success failure cancelled; do
 done
 send "$SCRIPT" quality completed cancelled 12
 want_logged "D11 cancelled with a count keeps it" '{"event_type":"forsgren-report","client_payload":{"kind":"quality","status":"completed","conclusion":"cancelled","checks":"12"}}'
+
+# D12: quality's tests key (the REPORT_SEND_TESTS split): quality completed
+# <conclusion> <checks> <tests>, the exact body, tests last.
+send "$SCRIPT" quality completed success 4000 698
+want_green_ok "D12 a quality run's gate checks and tests are sent"
+want_logged "D12 the exact body, tests after checks" '{"event_type":"forsgren-report","client_payload":{"kind":"quality","status":"completed","conclusion":"success","checks":"4000","tests":"698"}}'
+send "$SCRIPT" quality completed failure 0 0
+want_logged "D12 0 and 0 are counts, sent" '"checks":"0","tests":"0"'
+for bad in -1 1.5 01 XX "" 12345678 " 1" '1","x":"y'; do
+  send "$SCRIPT" quality completed success 5 "$bad"
+  want_exit "D12 quality tests '${bad}'" 2 "::error::dispatch_report: tests"
+  want_no_call "D12 quality tests '${bad}'"
+done
+send "$SCRIPT" quality in_progress "" 5 6
+want_exit "D12 tests on a run in progress" 2 "only a completed run has checks"
+want_no_call "D12 tests on a run in progress"
+send "$SCRIPT" quality completed success 4698
+if grep -qF '"tests"' "$LOG"; then fail "D12 a send without tests carries a tests key"; else echo "  ok: D12 a send without tests carries no tests key"; fi
 
 # ---- workflow ------------------------------------------------------------
 # job_of <job>: the lines of one job of the workflow.
@@ -381,7 +402,13 @@ want_in "W4 always, never on a pull request" "$QSTEP" "        if: always() && g
 want_in "W4 the receiver secret in env" "$QSTEP" "          REPORT_TARGET_REPO: ${DOLLAR}{{ secrets.REPORT_TARGET_REPO }}"
 want_in "W4 the token secret in env" "$QSTEP" "          REPORT_DISPATCH_TOKEN: ${DOLLAR}{{ secrets.REPORT_DISPATCH_TOKEN }}"
 want_in "W4 the checks come from the summary's counter" "$QSTEP" '          if checks="$(./Scripts/render_quality_summary.sh --checks "${dir}/quality_rows.md" "${dir}/quality_details" "${dir}/quality_order.txt")"; then'
-want_in "W4 the checks are sent as kind quality" "$QSTEP" '            ./Scripts/dispatch_report.sh quality completed "$conclusion" "$checks"'
+want_in "W4 flag unset: checks stays the total, no tests, sent as kind quality" "$QSTEP" '              ./Scripts/dispatch_report.sh quality completed "$conclusion" "$checks"'
+want_in "W4 the flag is read from the repository variable, as env" "$QSTEP" "          REPORT_SEND_TESTS: ${DOLLAR}{{ vars.REPORT_SEND_TESTS }}"
+want_in "W4 flag on: only then the split is sent" "$QSTEP" '            if [[ "${REPORT_SEND_TESTS:-}" == "on" ]]; then'
+want_in "W4 flag on: gate checks and tests are sent" "$QSTEP" '                ./Scripts/dispatch_report.sh quality completed "$conclusion" "$gate_checks" "$tests"'
+want_in "W4 flag on, no tests count: the total is sent without tests" "$QSTEP" '                ./Scripts/dispatch_report.sh quality completed "$conclusion" "$checks" || true'
+want_in "W4 the tests come from the summary's counter" "$QSTEP" '              if tests="$(./Scripts/render_quality_summary.sh --tests "${dir}/quality_rows.md" "${dir}/quality_details" "${dir}/quality_order.txt")" \'
+want_in "W4 the gate checks come from the summary's counter" "$QSTEP" '                && gate_checks="$(./Scripts/render_quality_summary.sh --gate-checks "${dir}/quality_rows.md" "${dir}/quality_details" "${dir}/quality_order.txt")"; then'
 want_in "W4 without a count the result is sent without checks" "$QSTEP" '            ./Scripts/dispatch_report.sh quality completed "$conclusion" || true'
 want_in "W4 a missing count is red" "$QSTEP" '            exit 1'
 if code_of "$QSTEP" | has -E '^          conclusion="[$][(][.]/Scripts/merge_quality_report[.]sh status'; then
@@ -435,7 +462,7 @@ QSTART="$(WORKFLOW="$QWORKFLOW" job_of report_start)"
 qn="$(code_of "$(cat "$QWORKFLOW")" | grep -cE 'secrets\.REPORT_(DISPATCH_TOKEN|TARGET_REPO)' || true)"
 qm="$({ code_of "$QSTEP"; code_of "$QSTART"; } | grep -cE "^          REPORT_(DISPATCH_TOKEN|TARGET_REPO): [$][{][{] secrets[.]REPORT_(DISPATCH_TOKEN|TARGET_REPO) [}][}]$" || true)"
 if [[ "$qn" == 4 && "$qm" == 4 ]]; then echo "  ok: W4/W5 the two secrets are only the env of the checks step and the start step"; else fail "W4/W5 the secrets appear ${qn} times in quality.yml, ${qm} as the env of the checks or start step"; fi
-if code_of "$(cat "$QWORKFLOW")" | grep -E 'dispatch_report|REPORT_' | grep -vE '^          REPORT_(TARGET_REPO|DISPATCH_TOKEN): ' | has -qF "${DOLLAR}{{"; then
+if code_of "$(cat "$QWORKFLOW")" | grep -E 'dispatch_report|REPORT_' | grep -vE '^          REPORT_(TARGET_REPO|DISPATCH_TOKEN|SEND_TESTS): ' | has -qF "${DOLLAR}{{"; then
   fail "W4 a run: line of quality.yml expands an expression of the report inputs"
 else
   echo "  ok: W4 no run: line of quality.yml expands an expression of the report inputs"
