@@ -24,13 +24,22 @@
 #      every group with the pattern "*". stylelint-config-standard has a peer
 #      range on stylelint's major, so the two majors must share one pull
 #      request, and Dependabot puts a dependency in the first group it matches.
+#   8. gomod only (forsgren#738): a group with the one pattern
+#      github.com/golangci/golangci-lint/v2, update types minor and patch,
+#      placed before every group with the pattern "*", so golangci-lint
+#      arrives as a pull request of its own, which the merge policy
+#      (.github/dependabot-merge.conf) allows, while the other Go modules
+#      stay together in a pull request that is merged by hand.
 # Synthetic files show each broken shape red, with its reason, and the real
 # file green. Mutation proofs: a judge that skips the comment check must accept
 # the uncommented file, one that skips the cooldown check the file without it,
 # one that skips the groups check the file without groups, one that skips the
 # npm check the file without the npm entry, one that skips the order check the
 # file with the stylelint group after npm-tooling, one that skips the
-# update-types check the file whose stylelint group lacks major. And the real
+# update-types check the file whose stylelint group lacks major, one that
+# skips the gomod check the file without the golangci-lint group and one that
+# skips the gomod order check the file whose golangci-lint group comes after
+# go-modules. And the real
 # file with one entry's cooldown set back to 3 days, once per entry, must be
 # red naming that entry (forsgren#677).
 
@@ -75,6 +84,27 @@ judge_file() {
         g = parts[2]
         if (index(pats["npm", g], ",*,") && gorder["npm", g] < gorder["npm", sg])
           print file ": npm: the stylelint group " sg " comes after " g ", which takes stylelint first"
+      }
+    }
+    # The gomod group for golangci-lint/v2 alone (forsgren#738).
+    function golangci_group(   k, parts, g, gg) {
+      gg = ""
+      for (k in gorder) {
+        split(k, parts, SUBSEP)
+        if (parts[1] != "gomod") continue
+        g = parts[2]
+        if (pats["gomod", g] == ",github.com/golangci/golangci-lint/v2,") gg = g
+      }
+      if (gg == "") { print file ": gomod: no group with the one pattern github.com/golangci/golangci-lint/v2"; return }
+      if (!hasword(types["gomod", gg], "minor") || !hasword(types["gomod", gg], "patch"))
+        print file ": gomod: the golangci-lint group " gg " does not cover the update types minor and patch"
+      if (skipped("gomodorder")) return
+      for (k in gorder) {
+        split(k, parts, SUBSEP)
+        if (parts[1] != "gomod") continue
+        g = parts[2]
+        if (index(pats["gomod", g], ",*,") && gorder["gomod", g] < gorder["gomod", gg])
+          print file ": gomod: the golangci-lint group " gg " comes after " g ", which takes golangci-lint first"
       }
     }
     function needcomment(key) {
@@ -126,6 +156,7 @@ judge_file() {
         if (!skipped("groups") && (!grp[e] || !pat[e])) print file ": " e ": no groups with patterns"
         if (!skipped("cooldown") && days[e] != want_days) print file ": " e ": no cooldown with default-days: " want_days
         if (e == "npm") stylelint_group()
+        if (e == "gomod" && !skipped("gomodgroup")) golangci_group()
       }
     }
   ' "$f"
@@ -134,7 +165,10 @@ judge_file() {
 # block <eco> <prefix> <dir> <comments:1|0> <groups> <cooldown:1|0> — one ecosystem entry.
 # <groups>: 0 none; 1 one group for "*"; and for npm (forsgren#638) 2 the
 # stylelint group then npm-tooling, 3 npm-tooling then the stylelint group,
-# 4 the stylelint group without major, then npm-tooling.
+# 4 the stylelint group without major, then npm-tooling; and for gomod
+# (forsgren#738) 5 the golangci-lint group then go-modules, 6 go-modules then
+# the golangci-lint group, 7 the golangci-lint group without patch, then
+# go-modules.
 block() {
   local c=""
   [[ "$4" == 1 ]] && c="    # a choice, explained"
@@ -151,6 +185,9 @@ block() {
       2) stylelint_group "major, minor, patch"; tooling_group ;;
       3) tooling_group; stylelint_group "major, minor, patch" ;;
       4) stylelint_group "minor, patch"; tooling_group ;;
+      5) golangci_group "minor, patch"; modules_group ;;
+      6) modules_group; golangci_group "minor, patch" ;;
+      7) golangci_group "minor"; modules_group ;;
     esac
   fi
   if [[ "$6" == 1 ]]; then
@@ -162,6 +199,12 @@ block() {
 # stylelint_group <update-types> / tooling_group — the npm groups of block.
 stylelint_group() {
   printf '      stylelint:\n        patterns:\n          - "stylelint"\n          - "stylelint-config-*"\n        update-types: [%s]\n' "$1"
+}
+golangci_group() {
+  printf '      golangci-lint:\n        patterns:\n          - "github.com/golangci/golangci-lint/v2"\n        update-types: [%s]\n' "$1"
+}
+modules_group() {
+  printf '      go-modules:\n        patterns:\n          - "*"\n        update-types: [minor, patch]\n'
 }
 tooling_group() {
   printf '      npm-tooling:\n        patterns:\n          - "*"\n        update-types: [minor, patch]\n'
@@ -184,6 +227,8 @@ synth() {
 
 # The npm entry, complete, for the cases that break another ecosystem.
 NPM=(npm npm / 1 2 1)
+# The gomod entry, complete (forsgren#738).
+GOMOD=(gomod go / 1 5 1)
 
 # judge <file> — sets OUT and RC (1 when there are problems).
 judge() {
@@ -191,7 +236,7 @@ judge() {
   if [[ -n "$OUT" ]]; then RC=1; else RC=0; fi
 }
 
-synth good gomod go / 1 1 1 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
+synth good "${GOMOD[@]}" -- github-actions actions / 1 1 1 -- "${NPM[@]}"
 judge "$WF"
 want_rc "1. the three ecosystems at /, cron schedule, prefix, groups, cooldown, comments is accepted" 0
 
@@ -202,25 +247,25 @@ synth nogomod -- github-actions actions / 1 1 1 -- "${NPM[@]}"
 judge "$WF"
 want_red "3. no gomod ecosystem" "the gomod ecosystem is not declared"
 
-synth noactions gomod go / 1 1 1 -- -- "${NPM[@]}"
+synth noactions "${GOMOD[@]}" -- -- "${NPM[@]}"
 judge "$WF"
 want_red "4. no github-actions ecosystem" "the github-actions ecosystem is not declared"
 
-synth subdir gomod go /sub 1 1 1 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
+synth subdir gomod go /sub 1 5 1 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
 judge "$WF"
 want_red "5. gomod at another directory" "gomod: directory is not /"
 
-synth nocooldown gomod go / 1 1 0 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
+synth nocooldown gomod go / 1 5 0 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
 judge "$WF"
 want_red "6. no cooldown" "gomod: no cooldown with default-days: ${COOLDOWN_DAYS}"
 COOLDOWN_WF="$WF"
 
-synth nogroups gomod go / 1 1 1 -- github-actions actions / 1 0 1 -- "${NPM[@]}"
+synth nogroups "${GOMOD[@]}" -- github-actions actions / 1 0 1 -- "${NPM[@]}"
 judge "$WF"
 want_red "7. no groups" "github-actions: no groups with patterns"
 GROUPS_WF="$WF"
 
-synth nocomments gomod go / 0 1 1 -- github-actions actions / 0 1 1 -- "${NPM[@]}"
+synth nocomments gomod go / 0 5 1 -- github-actions actions / 0 1 1 -- "${NPM[@]}"
 judge "$WF"
 want_red "8. no comment above a choice" "gomod: no comment line directly above schedule:"
 COMMENTS_WF="$WF"
@@ -230,32 +275,46 @@ sed 's/interval: cron/interval: daily/' "${TMP}/good.yml" > "${TMP}/daily.yml"
 judge "${TMP}/daily.yml"
 want_red "9. interval daily instead of cron" "schedule is not interval: cron"
 
-synth nonpm gomod go / 1 1 1 -- github-actions actions / 1 1 1
+synth nonpm "${GOMOD[@]}" -- github-actions actions / 1 1 1
 judge "$WF"
 want_red "10. no npm ecosystem" "the npm ecosystem is not declared"
 NPM_WF="$WF"
 
-synth npmuncommented gomod go / 1 1 1 -- github-actions actions / 1 1 1 -- npm npm / 0 2 1
+synth npmuncommented "${GOMOD[@]}" -- github-actions actions / 1 1 1 -- npm npm / 0 2 1
 judge "$WF"
 want_red "11. npm entry without a comment above a choice" "npm: no comment line directly above schedule:"
 
-synth npmnostylelint gomod go / 1 1 1 -- github-actions actions / 1 1 1 -- npm npm / 1 1 1
+synth npmnostylelint "${GOMOD[@]}" -- github-actions actions / 1 1 1 -- npm npm / 1 1 1
 judge "$WF"
 want_red "12. npm without a stylelint group" "npm: no group with the patterns stylelint and stylelint-config-*"
 
-synth npmafter gomod go / 1 1 1 -- github-actions actions / 1 1 1 -- npm npm / 1 3 1
+synth npmafter "${GOMOD[@]}" -- github-actions actions / 1 1 1 -- npm npm / 1 3 1
 judge "$WF"
 want_red "13. the stylelint group after npm-tooling" "npm: the stylelint group stylelint comes after npm-tooling, which takes stylelint first"
 ORDER_WF="$WF"
 
-synth npmnomajor gomod go / 1 1 1 -- github-actions actions / 1 1 1 -- npm npm / 1 4 1
+synth npmnomajor "${GOMOD[@]}" -- github-actions actions / 1 1 1 -- npm npm / 1 4 1
 judge "$WF"
 want_red "14. the stylelint group without major" "npm: the stylelint group stylelint does not cover the update types major, minor and patch"
 MAJOR_WF="$WF"
 
+synth gonogolangci gomod go / 1 1 1 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
+judge "$WF"
+want_red "16. gomod without a golangci-lint group" "gomod: no group with the one pattern github.com/golangci/golangci-lint/v2"
+GOMOD_WF="$WF"
+
+synth goafter gomod go / 1 6 1 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
+judge "$WF"
+want_red "17. the golangci-lint group after go-modules" "gomod: the golangci-lint group golangci-lint comes after go-modules, which takes golangci-lint first"
+GOORDER_WF="$WF"
+
+synth gonopatch gomod go / 1 7 1 -- github-actions actions / 1 1 1 -- "${NPM[@]}"
+judge "$WF"
+want_red "18. the golangci-lint group without patch" "gomod: the golangci-lint group golangci-lint does not cover the update types minor and patch"
+
 # The real file.
 judge .github/dependabot.yml
-want_rc "15. .github/dependabot.yml has the three ecosystems with every choice commented, and the npm stylelint group" 0
+want_rc "15. .github/dependabot.yml has the three ecosystems with every choice commented, the npm stylelint group and the gomod golangci-lint group" 0
 
 # --- mutation proofs ----------------------------------------------------------
 # The real file with the cooldown of its n-th entry set back to 3 days (the
@@ -311,5 +370,18 @@ else
   fail "mutation proof: the update-types-blind judge still refused the file. Output: ${OUT}"
 fi
 
+SKIP=gomodgroup judge "$GOMOD_WF"
+if [[ "$RC" -eq 0 ]]; then
+  echo "  ok: mutation proof: without the gomod group check a file without the golangci-lint group is accepted, so case 16 is red because of it"
+else
+  fail "mutation proof: the gomod-blind judge still refused the file. Output: ${OUT}"
+fi
+SKIP=gomodorder judge "$GOORDER_WF"
+if [[ "$RC" -eq 0 ]]; then
+  echo "  ok: mutation proof: without the gomod order check the golangci-lint group after go-modules is accepted, so case 17 is red because of it"
+else
+  fail "mutation proof: the gomod-order-blind judge still refused the file. Output: ${OUT}"
+fi
+
 selftest_end "the dependabot config does not hold" \
-  "dependabot config: gomod, github-actions and npm at /, cron schedule, commit-message prefix, groups, a 7-day cooldown on every entry and a comment per choice, npm with stylelint and stylelint-config-* in one group for every update type before npm-tooling; each broken shape is red; mutation proven"
+  "dependabot config: gomod, github-actions and npm at /, cron schedule, commit-message prefix, groups, a 7-day cooldown on every entry and a comment per choice, npm with stylelint and stylelint-config-* in one group for every update type before npm-tooling, gomod with golangci-lint/v2 in a group of its own before go-modules (forsgren#738); each broken shape is red; mutation proven"

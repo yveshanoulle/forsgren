@@ -165,8 +165,17 @@ workflow .github/workflows/ci.yml CI
 
 forsgren's own file allows GitHub Actions patch and minor updates and npm
 development patch and minor updates (forsgren#677: wherever patches merge
-on their own, minors of the same ecosystem and dependency type do too), and
-keeps Go modules, Docker and every major update a manual merge. Before
+on their own, minors of the same ecosystem and dependency type do too) and
+the patch and minor updates of one Go module, `github.com/golangci/golangci-lint/v2`
+(forsgren#738, two lines that name it: a gate tool, not part of the binary),
+and keeps every other Go module, the Go toolchain, Docker and every major
+update a manual merge. A grouped pull request merges only if every member is
+allowed, so a group that holds another module with it stays manual. For
+that reason `.github/dependabot.yml` has a `golangci-lint` group (patch and
+minor, the one pattern `github.com/golangci/golangci-lint/v2`) before
+`go-modules`: Dependabot puts a dependency in the first group that matches
+it, so golangci-lint arrives alone, and the other Go modules stay together
+in the `go-modules` pull request, merged by hand. Before
 forsgren#677 it allowed the minor updates of one npm development
 dependency only, `puppeteer-core`, the driver of its browser gates, which
 fail when they test nothing (forsgren#674), with a line that names it. Keep

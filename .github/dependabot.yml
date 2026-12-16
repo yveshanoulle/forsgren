@@ -20,10 +20,21 @@ updates:
     # A pull request title and commit start with this prefix.
     commit-message:
       prefix: go
-    # One pull request for all minor and patch updates of the Go modules,
-    # so a run does not open one pull request per module. A major update
-    # stays its own pull request, read on its own.
+    # golangci-lint/v2 comes in a pull request of its own (forsgren#738):
+    # the merge policy (.github/dependabot-merge.conf) lets its patch and
+    # minor updates merge on their own, and it allows a group only if every
+    # member is allowed. This group comes first: Dependabot puts a
+    # dependency in the first group that matches it, and go-modules matches
+    # every module.
+    # One pull request for all other minor and patch updates of the Go
+    # modules, so a run does not open one pull request per module; it is
+    # merged by hand. A major update stays its own pull request, read on its
+    # own.
     groups:
+      golangci-lint:
+        patterns:
+          - "github.com/golangci/golangci-lint/v2"
+        update-types: [minor, patch]
       go-modules:
         patterns:
           - "*"
