@@ -23,8 +23,12 @@
 #      forsgren#738: github.com/golangci/golangci-lint/v2 patch and minor
 #      are the one Go module allowed: eligible alone, not with a failing
 #      workflow, not as a major or an indirect dependency, not a group
-#      with golang.org/x/tools or x/vuln (forsgren#737's group), not
 #      another module named like it
+#      forsgren#741: golang.org/x/tools and golang.org/x/vuln patch and
+#      minor too: eligible alone, together (PR 739's group) and with
+#      golangci-lint/v2 (forsgren#737's group); not with go.yaml.in/yaml/v3
+#      or an indirect module, not as a major, not golang.org/x/net, not
+#      golang.org/x/tools/gopls
 #   3. an author other than dependabot[bot]; 3b. a head repository that is
 #      another one or deleted (null), an ecosystem-shaped branch outside
 #      dependabot/, a head that moved since the run (and one that did not)
@@ -310,13 +314,33 @@ edit "$d/runs.json" '(.workflow_runs[] | select(.name == "Quality") | .conclusio
 expect "$d" 1 "Quality is completed, failure, not completed with success (run 11)" "4. forsgren#738: a golangci-lint/v2 minor with a failing workflow is not eligible"
 new_case "$GO_BRANCH" "$GOLANGCI|direct:production|semver-major|2.15.0|3.0.0"
 expect "$d" 1 "${B}${GOLANGCI}${B} is not an allowed update (go_modules, direct:production, version-update:semver-major)" "2. forsgren#738: a golangci-lint/v2 major is not eligible"
-new_case "$GO_BRANCH" "golang.org/x/tools|direct:production|semver-minor|0.50.0|0.52.0"
-expect "$d" 1 "${B}golang.org/x/tools${B} is not an allowed update (go_modules, direct:production, version-update:semver-minor)" "2. forsgren#738: another Go module minor (golang.org/x/tools) is not eligible"
-XTOOLS_MINOR_CASE="$d"
-new_case "$GO_BRANCH" "$GOLANGCI|direct:production|semver-minor|2.14.0|2.15.0" "golang.org/x/tools|direct:production|semver-minor|0.50.0|0.52.0"
-expect "$d" 1 "${B}golang.org/x/tools${B} is not an allowed update (go_modules, direct:production, version-update:semver-minor)" "2. forsgren#738: a group of a golangci-lint/v2 minor and a golang.org/x/tools minor is not eligible (every member must be allowed)"
-new_case "$GO_BRANCH" "$GOLANGCI|direct:production|semver-minor|2.14.0|2.15.0" "golang.org/x/tools|direct:production|semver-minor|0.50.0|0.52.0" "golang.org/x/vuln|direct:production|semver-minor|1.8.0|1.10.0"
-expect "$d" 1 "${B}golang.org/x/vuln${B} is not an allowed update (go_modules, direct:production, version-update:semver-minor)" "2. forsgren#738: forsgren#737's group (golangci-lint/v2, x/tools and x/vuln minors) is not eligible"
+XT="golang.org/x/tools|direct:production|semver-minor|0.50.0|0.52.0"
+XV="golang.org/x/vuln|direct:production|semver-minor|1.8.0|1.10.0"
+GL="$GOLANGCI|direct:production|semver-minor|2.14.0|2.15.0"
+new_case "$GO_BRANCH" "$XT"
+expect "$d" 0 "Decision: ELIGIBLE" "1. forsgren#741: a golang.org/x/tools minor alone with everything green is eligible"
+new_case "$GO_BRANCH" "$XV"
+expect "$d" 0 "Decision: ELIGIBLE" "1. forsgren#741: a golang.org/x/vuln minor alone with everything green is eligible"
+new_case "$GO_BRANCH" "$XT" "$XV"
+expect "$d" 0 "Decision: ELIGIBLE" "1. forsgren#741: the group of PR 739 (x/tools 0.50 to 0.52, x/vuln 1.8 to 1.10) with all workflows green is eligible"
+new_case "$GO_BRANCH" "$GL" "$XT" "$XV"
+expect "$d" 0 "Decision: ELIGIBLE" "1. forsgren#741: forsgren#737's group (golangci-lint/v2, x/tools and x/vuln minors) is eligible"
+new_case "$GO_BRANCH" "$XT" "$XV"
+edit "$d/runs.json" '(.workflow_runs[] | select(.name == "DCO") | .conclusion) = "failure"'
+expect "$d" 1 "DCO is completed, failure, not completed with success" "4. forsgren#741: the x/tools and x/vuln group with a failing workflow is not eligible"
+new_case "$GO_BRANCH" "$XT" "go.yaml.in/yaml/v3|direct:production|semver-minor|3.0.3|3.1.0"
+expect "$d" 1 "${B}go.yaml.in/yaml/v3${B} is not an allowed update (go_modules, direct:production, version-update:semver-minor)" "2. forsgren#741: a group of an x/tools minor and a go.yaml.in/yaml/v3 minor is not eligible"
+new_case "$GO_BRANCH" "$XT" "golang.org/x/sys|indirect|semver-minor|0.40.0|0.41.0"
+expect "$d" 1 "${B}golang.org/x/sys${B} is not an allowed update (go_modules, indirect" "2. forsgren#741: a group of an x/tools minor and an indirect module is not eligible"
+new_case "$GO_BRANCH" "golang.org/x/tools|direct:production|semver-major|0.50.0|1.0.0"
+expect "$d" 1 "${B}golang.org/x/tools${B} is not an allowed update (go_modules, direct:production, version-update:semver-major)" "2. forsgren#741: a golang.org/x/tools major is not eligible"
+new_case "$GO_BRANCH" "golang.org/x/net|direct:production|semver-minor|0.40.0|0.41.0"
+expect "$d" 1 "${B}golang.org/x/net${B} is not an allowed update (go_modules, direct:production, version-update:semver-minor)" "2. forsgren#741: another golang.org/x module (x/net) minor is not eligible"
+XNET_MINOR_CASE="$d"
+new_case "$GO_BRANCH" "golang.org/x/tools/gopls|direct:production|semver-minor|0.20.0|0.21.0"
+expect "$d" 1 "${B}golang.org/x/tools/gopls${B} is not an allowed update (go_modules" "2. forsgren#741: a module named like golang.org/x/tools (x/tools/gopls) is not eligible"
+new_case "$GO_BRANCH" "$GL" "golang.org/x/tools|direct:production|semver-major|0.50.0|1.0.0"
+expect "$d" 1 "${B}golang.org/x/tools${B} is not an allowed update (go_modules, direct:production, version-update:semver-major)" "2. forsgren#741: a group of a golangci-lint/v2 minor and an x/tools major is not eligible"
 new_case "$GO_BRANCH" "github.com/golangci/golangci-lint|direct:production|semver-minor|1.0.0|1.1.0"
 expect "$d" 1 "${B}github.com/golangci/golangci-lint${B} is not an allowed update (go_modules" "2. forsgren#738: a module named like golangci-lint/v2 (without /v2) is not eligible"
 new_case "$GO_BRANCH" "$GOLANGCI|indirect|semver-minor|2.14.0|2.15.0"
@@ -661,12 +685,12 @@ for wf in .github/workflows/*.yml; do
     fail "10. ${wf} runs on pull_request and ${CONF} does not expect it: a red run of it would not hold a merge back"
   fi
 done
-GO_ALLOW_OTHER="$(grep -E '^allow go_modules[[:space:]]' "$CONF" | grep -vE '^allow go_modules direct:production semver-(patch|minor) github\.com/golangci/golangci-lint/v2$' || true)"
+GO_ALLOW_OTHER="$(grep -E '^allow go_modules[[:space:]]' "$CONF" | grep -vE '^allow go_modules direct:production semver-(patch|minor) (github\.com/golangci/golangci-lint/v2|golang\.org/x/(tools|vuln))$' || true)"
 if [[ -n "$GO_ALLOW_OTHER" ]] ||
   grep -qE '^allow docker[[:space:]]' "$CONF" || grep -qE '^allow .*semver-major' "$CONF"; then
-  fail "10. ${CONF} allows a Go module other than golangci-lint/v2 patch and minor, Docker or a major update: those stay manual merges"
+  fail "10. ${CONF} allows a Go module other than golangci-lint/v2, x/tools and x/vuln patch and minor, Docker or a major update: those stay manual merges"
 else
-  echo "  ok: 10. Go modules (the toolchain included) other than golangci-lint/v2, Docker and majors are not allowed"
+  echo "  ok: 10. Go modules (the toolchain included) other than golangci-lint/v2, x/tools and x/vuln, Docker and majors are not allowed"
 fi
 # The allow lines, exactly: a widened category changes this pin on purpose.
 ALLOW_WANT="allow github_actions * semver-patch
@@ -674,11 +698,15 @@ allow github_actions * semver-minor
 allow npm_and_yarn direct:development semver-patch
 allow npm_and_yarn direct:development semver-minor
 allow go_modules direct:production semver-patch github.com/golangci/golangci-lint/v2
-allow go_modules direct:production semver-minor github.com/golangci/golangci-lint/v2"
+allow go_modules direct:production semver-minor github.com/golangci/golangci-lint/v2
+allow go_modules direct:production semver-patch golang.org/x/tools
+allow go_modules direct:production semver-minor golang.org/x/tools
+allow go_modules direct:production semver-patch golang.org/x/vuln
+allow go_modules direct:production semver-minor golang.org/x/vuln"
 if [[ "$(grep -E '^allow[[:space:]]' "$CONF")" == "$ALLOW_WANT" ]]; then
-  echo "  ok: 10. ${CONF} allows exactly Actions patch and minor, npm development patch and minor (forsgren#677) and golangci-lint/v2 patch and minor (forsgren#738)"
+  echo "  ok: 10. ${CONF} allows exactly Actions patch and minor, npm development patch and minor (forsgren#677) golangci-lint/v2 (forsgren#738), x/tools and x/vuln (forsgren#741) patch and minor"
 else
-  fail "10. ${CONF} allow lines differ from the pinned six: $(grep -E '^allow[[:space:]]' "$CONF" | tr '\n' ';')"
+  fail "10. ${CONF} allow lines differ from the pinned ten: $(grep -E '^allow[[:space:]]' "$CONF" | tr '\n' ';')"
 fi
 
 # judge_workflow <file>: one line per rule the caller, this repository's
@@ -999,7 +1027,7 @@ policy_mutant status "s/\\[ \"\\${D}status\" = completed \\] \\&\\& \\[ \"\\${D}
 policy_mutant allowed 's/^  return 1$/  return 0/' "$DEV_MINOR_CASE" "every update allowed"
 policy_mutant name "s/{ \\[ -z \"\\${D}name\" \\] || \\[ \"\\${D}name\" = \"\\${D}4\" \\]; }/true/" "$DEV_MINOR_CASE" "a rule that names a dependency allowing every dependency"
 policy_mutant update "s/\\[ \"version-update:\\${D}upd\" = \"\\${D}3\" \\]/true/" "$PUPPETEER_MAJOR_CASE" "any update type allowed (a puppeteer-core major)"
-policy_mutant goname "s/{ \\[ -z \"\\${D}name\" \\] || \\[ \"\\${D}name\" = \"\\${D}4\" \\]; }/true/" "$XTOOLS_MINOR_CASE" "a rule that names golangci-lint/v2 allowing every Go module (golang.org/x/tools minor)"
+policy_mutant goname "s/{ \\[ -z \"\\${D}name\" \\] || \\[ \"\\${D}name\" = \"\\${D}4\" \\]; }/true/" "$XNET_MINOR_CASE" "a rule that names the three developer tools allowing every Go module (golang.org/x/net minor)"
 policy_mutant type "s/{ \\[ \"\\${D}type\" = \"\\*\" \\] || \\[ \"\\${D}type\" = \"\\${D}2\" \\]; }/true/" "$PUPPETEER_PRODUCTION_CASE" "any dependency type allowed (puppeteer-core as a production dependency)"
 policy_mutant behind "s/elif \\[ \"\\${D}behind\" -ne 0 \\]/elif false/" "$BEHIND_CASE" "a head behind main taken as fresh"
 policy_mutant author "s/\\[ \"\\${D}login\" = \"\\${D}AUTHOR\" \\] ||/true ||/" "$AUTHOR_CASE" "any author accepted"

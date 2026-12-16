@@ -1172,8 +1172,8 @@ Nine PRE gates keep the CI honest:
   `updated-dependencies` block allowed by `.github/dependabot-merge.conf`
   (GitHub Actions patch and minor, npm development patch and minor,
   forsgren#677; an allow line may name one dependency to allow only it,
-  forsgren#674; a group only if every member is; golangci-lint/v2 patch
-  and minor, forsgren#738, which `dependabot.yml`'s own `golangci-lint`
+  forsgren#674; a group only if every member is; golangci-lint/v2, golang.org/x/tools and golang.org/x/vuln patch
+  and minor, forsgren#738 and forsgren#741, which `dependabot.yml`'s own `golangci-lint`
   group, before `go-modules`, brings in a pull request of its own; every other Go module, the Go toolchain, Docker
   and every major stay manual), and no member matching a
   `deny` line of the settings, whatever the allow lines say (forsgren#668;

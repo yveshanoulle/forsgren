@@ -166,9 +166,12 @@ workflow .github/workflows/ci.yml CI
 forsgren's own file allows GitHub Actions patch and minor updates and npm
 development patch and minor updates (forsgren#677: wherever patches merge
 on their own, minors of the same ecosystem and dependency type do too) and
-the patch and minor updates of one Go module, `github.com/golangci/golangci-lint/v2`
-(forsgren#738, two lines that name it: a gate tool, not part of the binary),
-and keeps every other Go module, the Go toolchain, Docker and every major
+the patch and minor updates of three Go modules, the developer tools of
+`go.mod`'s tool block, `github.com/golangci/golangci-lint/v2` (forsgren#738),
+`golang.org/x/tools` and `golang.org/x/vuln` (forsgren#741: deadcode and
+govulncheck), two lines each that name them: gate tools, not part of the
+binary, and keeps every other Go module (`go.yaml.in/yaml/v3`, every
+indirect one), the Go toolchain, Docker and every major
 update a manual merge. A grouped pull request merges only if every member is
 allowed, so a group that holds another module with it stays manual. For
 that reason `.github/dependabot.yml` has a `golangci-lint` group (patch and
