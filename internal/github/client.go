@@ -173,11 +173,10 @@ func (c *Client) endpoint(repo string, query url.Values, segments ...string) (ta
 		return target{}, fmt.Errorf("%w: %q", ErrRepositoryName, repo)
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	escaped := []string{"repos", owner, name}
+	u := c.base.JoinPath("repos", url.PathEscape(owner), url.PathEscape(name))
 	for _, s := range segments {
-		escaped = append(escaped, url.PathEscape(s))
+		u = u.JoinPath(url.PathEscape(s))
 	}
-	u := c.base.JoinPath(escaped...)
 	if query != nil {
 		query.Set("per_page", perPage)
 		u.RawQuery = query.Encode()
