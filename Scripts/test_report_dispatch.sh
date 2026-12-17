@@ -48,7 +48,9 @@
 #   W1. the report_start job: ubuntu-latest, no needs, contents: read, its
 #       step runs Scripts/dispatch_report.sh selftests in_progress with the
 #       two secrets in its env
-#   W2. the report job's last step: if: always(), runs
+#   W2. the report job's last step: if: always() && steps.superseded.outputs
+#       .newest == 'true' (after failures, never for an older run), after
+#       the step "Is a newer run on main?" (id superseded, if: always()), runs
 #       Scripts/dispatch_report.sh selftests completed, the counts from
 #       Scripts/selftests_counts.sh, the conclusion from
 #       merge_quality_report.sh status
@@ -377,11 +379,39 @@ else
 fi
 last_step="$(code_of "$REPORT" | grep -E '^      - name: ' | tail -1)"
 if [[ "$last_step" == "      - name: Report the outcome" ]]; then echo "  ok: W2 the outcome is the report job's last step"; else fail "W2 the last step is '${last_step}'"; fi
-if code_of "$REPORT" | awk '/^      - name: Report the outcome$/ { on = 1; next } on && /^      - / { on = 0 } on' | has -qxF '        if: always()'; then
-  echo "  ok: W2 the outcome step runs always"
+# w2_findings <workflow>: what is wrong with the report job's outcome step
+# and the superseded step before it; nothing when all hold.
+w2_findings() {
+  local wf="$1" rep out sup
+  rep="$(WORKFLOW="$wf" job_of report | grep -vE '^[[:space:]]*#')"
+  out="$(awk '/^      - name: Report the outcome$/ { on = 1; next } on && /^      - / { on = 0 } on' <<< "$rep")"
+  sup="$(awk '/^      - name: Is a newer run on main[?]$/ { on = 1; next } on && /^      - / { on = 0 } on' <<< "$rep")"
+  has -qxF "        if: always() && steps.superseded.outputs.newest == 'true'" <<< "$out" || echo "W2 the outcome step is not if: always() && newest"
+  [[ -n "$sup" ]] || echo "W2 the report job has no step 'Is a newer run on main?'"
+  has -qxF "        id: superseded" <<< "$sup" || echo "W2 the superseded step has not id: superseded"
+  has -qxF "        if: always()" <<< "$sup" || echo "W2 the superseded step is not if: always()"
+  if ! awk '/^      - name: Is a newer run on main[?]$/ { s = NR } /^      - name: Report the outcome$/ { o = NR } END { exit !(s && o && s < o) }' <<< "$rep"; then
+    echo "W2 the superseded step does not come before the outcome step"
+  fi
+}
+w2="$(w2_findings "$WORKFLOW")"
+if [[ -z "$w2" ]]; then
+  echo "  ok: W2 the outcome step runs always, only when no newer run exists; the superseded step comes before it"
 else
-  fail "W2 the outcome step is not if: always()"
+  while IFS= read -r line; do fail "$line"; done <<< "$w2"
 fi
+w2_mutant() {
+  local why="$1" expr="$2" want="$3" copy="${TMP}/wfmut/selftests.yml"
+  mkdir -p "${TMP}/wfmut"
+  sed "$expr" "$WORKFLOW" > "$copy"
+  if cmp -s "$WORKFLOW" "$copy"; then fail "workflow mutation ${why}: it changed nothing"; return; fi
+  if w2_findings "$copy" | has -qxF -- "$want"; then echo "  ok: workflow mutation ${why}: caught"; else fail "workflow mutation ${why}: not caught"; fi
+}
+w2_mutant "the outcome step on success only" "s/^        if: always() \&\& steps.superseded.outputs.newest == 'true'\$/        if: success()/" "W2 the outcome step is not if: always() && newest"
+w2_mutant "the outcome step without the newest test" "s/^        if: always() \&\& steps.superseded.outputs.newest == 'true'\$/        if: always()/" "W2 the outcome step is not if: always() && newest"
+w2_mutant "no superseded step" "s/^      - name: Is a newer run on main[?]\$/      - name: Something else/" "W2 the report job has no step 'Is a newer run on main?'"
+w2_mutant "the superseded step without its id" "s/^        id: superseded\$/        id: other/" "W2 the superseded step has not id: superseded"
+w2_mutant "the superseded step not always" "/^      - name: Is a newer run on main[?]\$/,/^        shell: bash\$/ s/^        if: always()\$/        if: success()/" "W2 the superseded step is not if: always()"
 n="$(code_of "$(cat "$WORKFLOW")" | grep -c 'secrets\.REPORT_DISPATCH_TOKEN' || true)"
 m="$(code_of "$(cat "$WORKFLOW")" | grep -cxF "          REPORT_DISPATCH_TOKEN: ${DOLLAR}{{ secrets.REPORT_DISPATCH_TOKEN }}" || true)"
 if [[ "$n" == 2 && "$m" == 2 ]]; then echo "  ok: W3 the secret is only the env of the two steps"; else fail "W3 the secret appears ${n} times, ${m} as the env of a step"; fi
