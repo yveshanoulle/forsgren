@@ -1008,6 +1008,9 @@ merge quality report self-test|Scripts/test_merge_quality_report.sh|pre|
 # stub gh.
 sfl self-test skip self-test|Scripts/test_sfl_selftest_skip.sh|pre|
 self-tests failure issue self-test|Scripts/test_selftests_failure_issue.sh|pre|
+# A run whose end is not the newest Self-tests run on main pushes no report and
+# opens no issue (forsgren#744): Scripts/selftests_superseded.sh, against a stub gh.
+self-tests superseded self-test|Scripts/test_selftests_superseded.sh|pre|
 # The run's start and outcome sent to the maintainer's receiving repository
 # (Scripts/dispatch_report.sh, the counts from Scripts/selftests_counts.sh),
 # against a stub curl.

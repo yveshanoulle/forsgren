@@ -196,6 +196,18 @@ gate_wiring_local_script() {
       return 0
       ;;
 
+    # THE SUPERSEDED CHECK, not a gate (forsgren#744): the report and the
+    # failure_issue job of selftests.yml ask it whether a newer run exists on
+    # main before they push or open an issue. Scripts/test_selftests_superseded.sh
+    # proves it and must be a row.
+    selftests_superseded.sh)
+      runs_script ".github/workflows/selftests.yml" "$base" \
+        || fail "${base} decides whether a Self-tests run is superseded and selftests.yml never invokes it — an old run would overwrite a newer one's report"
+      order_names "test_selftests_superseded.sh" \
+        || fail "Scripts/test_selftests_superseded.sh is not an order-file row — the superseded check would go unproven"
+      return 0
+      ;;
+
     # THE REPORT DISPATCH, not gates: selftests.yml sends its start (the
     # report_start job) and its outcome (the report job's last step) to the
     # maintainer's receiving repository with Scripts/dispatch_report.sh, the
@@ -1055,7 +1067,7 @@ if ! is_mutation_rerun; then
       fi
     done < <(grep -v '^#' "$order" | awk -F'|' '$2 != "" && $2 != "n/a" { print $1 }')
     # selftests.yml, like quality.yml in pin 2, names no gate itself.
-    if grep -vE '^[[:space:]]*#' "$selftests" | grep -vE 'run_ci_phase\.sh|merge_quality_report\.sh|render_quality_report\.sh|render_quality_summary\.sh|open_selftests_failure_issue\.sh|dispatch_report\.sh|selftests_counts\.sh|selftest_rows\.sh|install_tools(_linux)?\.sh|go_toolchain\.sh' \
+    if grep -vE '^[[:space:]]*#' "$selftests" | grep -vE 'run_ci_phase\.sh|merge_quality_report\.sh|render_quality_report\.sh|render_quality_summary\.sh|open_selftests_failure_issue\.sh|selftests_superseded\.sh|dispatch_report\.sh|selftests_counts\.sh|selftest_rows\.sh|install_tools(_linux)?\.sh|go_toolchain\.sh' \
       | has -qE '(^|[^A-Za-z0-9_./-])(\./)?Scripts/[A-Za-z0-9_]+\.sh'; then
       echo "selftests.yml names a gate itself; the order file and ${groups} decide which rows a job runs"
     fi

@@ -544,10 +544,27 @@ job_findings() {
   # job, so the report neither needs nor judges it.
   report_findings "$srep" "$st" "Self-tests" "$(job_ids "$st" | grep -vxE 'report|failure_issue|report_start' || true)"
 
+  # pin 9a (forsgren#744): the report job pushes the outcome only when no newer
+  # run exists on main, and may read the workflow's runs to know.
+  superseded_report_findings "$srep"
+
   # pin 9
   fi_job="${JOBS_TMP}/failure_issue.yml"
   job_of "$st" failure_issue > "$fi_job"
   failure_issue_findings "$fi_job" "$st"
+}
+
+# superseded_report_findings <report job file>: pin 9a.
+superseded_report_findings() {
+  local rep="$1"
+  grep -qxF '      actions: read    # the list of this workflow'"'"'s runs (Scripts/selftests_superseded.sh, forsgren#744)' "$rep" \
+    || echo "superseded: the Self-tests report job does not hold actions: read for the superseded check"
+  code "$rep" | has -F './Scripts/selftests_superseded.sh "' \
+    || echo "superseded: the Self-tests report job does not ask Scripts/selftests_superseded.sh before it pushes the outcome"
+  code "$rep" | has -xF "        if: always() && steps.superseded.outputs.newest == 'true'" \
+    || echo "superseded: the Self-tests report job pushes the outcome although a newer run exists"
+  code "$rep" | has -F 'skipped: a newer run' \
+    || echo "superseded: the Self-tests report job does not say in its log and summary that it skipped"
 }
 
 # joined <file>: the file's code with continued lines (a trailing backslash)
@@ -625,8 +642,24 @@ failure_issue_findings() {
   for id in $others; do
     grep -qE "(\[|, *)${id}(\]|,)" <<< "$needs" || echo "failure issue: the job ${id} is not in the failure_issue job's needs:"
   done
-  grep -qxF "    if: failure() && github.event_name == 'push'" "$job" \
-    || echo "failure issue: the failure_issue job is not if: failure() && github.event_name == 'push'"
+  # forsgren#744: opened only when a self-test job FAILED (never for cancelled
+  # or skipped jobs, never from the report's own verdict), on a push only.
+  grep -qxF "      always() && github.event_name == 'push' && (" "$job" \
+    || echo "failure issue: the failure_issue job is not if: always() && github.event_name == 'push' && (a self-test job failed)"
+  for id in $others; do
+    [[ "$id" == report || "$id" == report_start ]] && continue
+    grep -qF "needs.${id}.result == 'failure'" "$job" \
+      || echo "failure issue: the failure_issue job's if: does not test needs.${id}.result == 'failure'"
+  done
+  if code "$job" | has -E 'needs\.(report|report_start)\.result'; then
+    echo "failure issue: the failure_issue job's if: reads the report's or the start's result, so a cancelled run would open an issue"
+  fi
+  grep -qxF '      actions: read    # the list of this workflow'"'"'s runs (Scripts/selftests_superseded.sh, forsgren#744)' "$job" \
+    || echo "failure issue: the failure_issue job does not hold actions: read for the superseded check"
+  code "$job" | has -F './Scripts/selftests_superseded.sh "' \
+    || echo "failure issue: the failure_issue job does not ask Scripts/selftests_superseded.sh before it opens an issue"
+  code "$job" | has -xF "        if: steps.superseded.outputs.newest == 'true'" \
+    || echo "failure issue: the failure_issue job opens an issue although a newer run exists"
   grep -qxF '    runs-on: ubuntu-latest' "$job" || echo "failure issue: the failure_issue job is not on ubuntu-latest"
   grep -qE '^      issues: write' "$job" || echo "failure issue: the failure_issue job does not hold issues: write"
   if code "$st" | grep -vF -- "$(grep -E '^      issues: write' "$job" | head -1)" | has -E 'issues: write'; then
@@ -685,7 +718,8 @@ M2_ROWS=('selftest_mac_2|data guard self-test' 'selftest_mac_2|private-names sel
   'selftest_mac_2|release token expiry self-test' 'selftest_mac_2|token expiry probe self-test'
   'selftest_mac_2|release verify pin self-test' 'selftest_mac_2|release verify install self-test'
   'selftest_mac_2|release agent proofs self-test' 'selftest_mac_2|merge quality report self-test'
-  'selftest_mac_2|self-tests failure issue self-test' 'selftest_mac_2|git sandbox isolation scope self-test'
+  'selftest_mac_2|self-tests failure issue self-test' 'selftest_mac_2|self-tests superseded self-test'
+  'selftest_mac_2|git sandbox isolation scope self-test'
   'selftest_mac_2|git sandbox guard self-test' 'selftest_mac_2|static block self-test'
   'selftest_mac_2|pinned yamllint self-test' 'selftest_mac_2|commit messages self-test')
 SL_ROWS=('selftest_linux|actionlint self-test' 'selftest_linux|actionlint forsgren cases self-test'
@@ -1056,13 +1090,20 @@ mutant "a softened job" "${I1}"'s/^    runs-on: ubuntu-latest/    continue-on-er
     runs-on: ubuntu-latest/' "verdict: continue-on-error softens a failure" selftests
 # The failure issue (pin 9).
 mutant "no failure issue job" 's/^  failure_issue:/  failure_issue_gone:/' "failure issue: ${SELFTESTS} has no failure_issue job" selftests
-mutant "failure issue on every red run" "${FI}"'s/^    if: failure() \&\& github.event_name == .push.$/    if: failure()/' "failure issue: the failure_issue job is not if: failure() && github.event_name == 'push'" selftests
+mutant "failure issue on every red run" "${FI}"'s/^      always() \&\& github.event_name == .push. \&\& ($/      always() \&\& ($/' "failure issue: the failure_issue job is not if: always() && github.event_name == 'push' && (a self-test job failed)" selftests
+mutant "failure issue ignoring a failed self-test job" "${FI}"'s/needs.browser_2.result == .failure./needs.browser_2.result == '"'"'cancelled'"'"'/' "failure issue: the failure_issue job's if: does not test needs.browser_2.result == 'failure'" selftests
+mutant "failure issue without the superseded check" "${FI}"'s#^        if: steps.superseded.outputs.newest == .true.$#        if: always()#' "failure issue: the failure_issue job opens an issue although a newer run exists" selftests
+mutant "failure issue without actions: read" "${FI}"'{/actions: read/d;}' "failure issue: the failure_issue job does not hold actions: read for the superseded check" selftests
 mutant "failure issue before the report" "${FI}"'s/, report\]/]/' "failure issue: the job report is not in the failure_issue job's needs:" selftests
 mutant "failure issue without the write" "${FI}"'{/issues: write/d;}' "failure issue: the failure_issue job does not hold issues: write" selftests
 mutant "issues: write for the whole workflow" 's/^  contents: read$/  contents: read\
   issues: write/' "failure issue: another part of ${SELFTESTS} holds issues: write" selftests
 mutant "failure issue without its script" "${FI}"'s#run: ./Scripts/open_selftests_failure_issue.sh#run: echo red#' "failure issue: the failure_issue job does not run Scripts/open_selftests_failure_issue.sh" selftests
 mutant "failure issue with another token" "${FI}"'s/GH_TOKEN: [$]{{ github.token }}/GH_TOKEN: some-other-token/' "failure issue: the failure_issue job does not give gh the job's own token" selftests
+mutant "report pushes although a newer run exists" "${SR}"'s#^        if: always() \&\& steps.superseded.outputs.newest == .true.$#        if: always()#' "superseded: the Self-tests report job pushes the outcome although a newer run exists" selftests
+mutant "report without the superseded check" "${SR}"'s#selftests_superseded.sh#true.sh#' "superseded: the Self-tests report job does not ask Scripts/selftests_superseded.sh before it pushes the outcome" selftests
+mutant "report skips silently" "${SR}"'s/skipped: a newer run/newer run/' "superseded: the Self-tests report job does not say in its log and summary that it skipped" selftests
+mutant "report without actions: read" "${SR}"'{/actions: read/d;}' "superseded: the Self-tests report job does not hold actions: read for the superseded check" selftests
 mutants_wait
 
 # expect_named <what> <finding>: OUT, the findings of the last mutant, names it.

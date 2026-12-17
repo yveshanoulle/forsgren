@@ -269,6 +269,8 @@ step summary isolation|in|Scripts/check_secrets.sh
 step summary isolation|in|Scripts/open_selftests_failure_issue.sh
 step summary isolation|in|Scripts/selftest_rows.sh
 step summary isolation|in|Scripts/test_selftests_failure_issue.sh
+step summary isolation|in|Scripts/selftests_superseded.sh
+step summary isolation|in|Scripts/test_selftests_superseded.sh
 step summary isolation|in|Scripts/test_sfl_selftest_skip.sh
 step summary isolation|in|.github/workflows/release.yml
 step summary isolation|in|package.json

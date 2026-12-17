@@ -67,7 +67,13 @@ Self-tests gates nothing: the Release (`Scripts/release_quality.sh` reads the ru
 of the workflow named Quality) and the preview chain to Quality only. A red
 Self-tests run on `main` opens one issue, titled after the run, through
 `Scripts/open_selftests_failure_issue.sh` (the `failure_issue` job, the only one
-with `issues: write`; no label, so it never counts as a failure users hit). Its
+with `issues: write`; no label, so it never counts as a failure users hit), and
+only when a self-test job failed, not when jobs were cancelled or skipped. Before
+the `report` job pushes the outcome and before an issue is opened,
+`Scripts/selftests_superseded.sh` asks the API (`actions: read`) whether a newer
+Self-tests run exists on `main`; if so nothing is pushed or opened, a
+`skipped: a newer run <id> on <sha> exists; its state decides` line says so in the
+log and the step summary, and a failing API call fails the job (forsgren#744). Its
 `report` job renders the gate table of the self-test rows only:
 `Scripts/merge_quality_report.sh view` cuts the order and group files to the
 workflow's own jobs, and Quality's report does the same for its jobs, so

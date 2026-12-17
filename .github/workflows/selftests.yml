@@ -768,6 +768,9 @@ jobs:
     needs: [selftest_mac_1, selftest_mac_2, selftest_linux, isolation_1, isolation_2, summary, browser_1, browser_2]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read   # the checkout of the scripts
+      actions: read    # the list of this workflow's runs (Scripts/selftests_superseded.sh, forsgren#744)
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -827,8 +830,34 @@ jobs:
       # and the step is red with the named error. Optional: without
       # REPORT_TARGET_REPO or REPORT_DISPATCH_TOKEN it warns and stays green; a
       # refused send is red.
-      - name: Report the outcome
+      # forsgren#744: before anything leaves this job, ask whether a NEWER
+      # Self-tests run exists on main (any status): then this run's end is not
+      # the state, the newer run decides, and nothing is pushed or opened. The
+      # skip is a visible line in the log and the step summary, never silent;
+      # a failing API call fails this step (no fallback). Needs actions: read.
+      - name: Is a newer run on main?
+        id: superseded
         if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELFTESTS_REPOSITORY: ${{ github.repository }}
+          SELFTESTS_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          verdict="$(./Scripts/selftests_superseded.sh "$SELFTESTS_REPOSITORY" "$SELFTESTS_RUN_ID" main)"
+          if [[ "$verdict" == newest ]]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            read -r _ newer_id newer_sha <<< "$verdict"
+            line="skipped: a newer run ${newer_id} on ${newer_sha} exists; its state decides"
+            echo "$line"
+            echo "$line" >> "$GITHUB_STEP_SUMMARY"
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report the outcome
+        if: always() && steps.superseded.outputs.newest == 'true'
         shell: bash
         env:
           QS_SELFTEST_MAC_1_RESULT: ${{ needs.selftest_mac_1.result }}
@@ -870,22 +899,62 @@ jobs:
   # not feed the change fail rate or the recovery time this repository measures
   # of itself. Scripts/open_selftests_failure_issue.sh opens it with the job's
   # own token (issues: write on this job only; no other secret) and opens no
-  # second one when the run is rerun. Every expression reaches it through env:.
+  # second one when the run is rerun. forsgren#744: the issue is opened only
+  # when a self-test job FAILED (a cancelled or skipped job is no failure: the
+  # job's `if:` names the eight results), and not when a newer run exists on
+  # main (Scripts/selftests_superseded.sh; actions: read), whose state decides. Every expression reaches it through env:.
   failure_issue:
     name: Failure issue
     needs: [report_start, selftest_mac_1, selftest_mac_2, selftest_linux, isolation_1, isolation_2, summary, browser_1, browser_2, report]
-    if: failure() && github.event_name == 'push'
+    if: >-
+      always() && github.event_name == 'push' && (
+      needs.selftest_mac_1.result == 'failure' ||
+      needs.selftest_mac_2.result == 'failure' ||
+      needs.selftest_linux.result == 'failure' ||
+      needs.isolation_1.result == 'failure' ||
+      needs.isolation_2.result == 'failure' ||
+      needs.summary.result == 'failure' ||
+      needs.browser_1.result == 'failure' ||
+      needs.browser_2.result == 'failure')
     runs-on: ubuntu-latest
     permissions:
       contents: read   # the checkout of Scripts/open_selftests_failure_issue.sh
       issues: write    # the one issue
+      actions: read    # the list of this workflow's runs (Scripts/selftests_superseded.sh, forsgren#744)
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
+      # forsgren#744: before anything leaves this job, ask whether a NEWER
+      # Self-tests run exists on main (any status): then this run's end is not
+      # the state, the newer run decides, and nothing is pushed or opened. The
+      # skip is a visible line in the log and the step summary, never silent;
+      # a failing API call fails this step (no fallback). Needs actions: read.
+      - name: Is a newer run on main?
+        id: superseded
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELFTESTS_REPOSITORY: ${{ github.repository }}
+          SELFTESTS_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          verdict="$(./Scripts/selftests_superseded.sh "$SELFTESTS_REPOSITORY" "$SELFTESTS_RUN_ID" main)"
+          if [[ "$verdict" == newest ]]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            read -r _ newer_id newer_sha <<< "$verdict"
+            line="skipped: a newer run ${newer_id} on ${newer_sha} exists; its state decides"
+            echo "$line"
+            echo "$line" >> "$GITHUB_STEP_SUMMARY"
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Open the failure issue
+        if: steps.superseded.outputs.newest == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
