@@ -836,11 +836,16 @@ The POST gates, on the generated site:
   console or page error, a failed request, a request that leaves loopback, and a
   layout shift (CLS) other than exactly 0, the largest of five cold loads and
   one delayed-delivery load (the page's HTML sent in 4 pieces 150 ms apart,
-  forsgren#611), and sideways scrolling (forsgren#350): at 1280x800 and at 390x844 the page may not
+  forsgren#611), and sideways scrolling (forsgren#350): at 1280x800, at 390x844 and, since
+  `browser_gate v24` (forsgren#747), at 640x800 and 320x568 (a 1280 px window at 200 and 400
+  percent zoom) the page may not
   be wider than the window, nor any table wider than the box it sits in
   (scrollWidth above clientWidth), each finding naming the page, the width and
-  the overflow in pixels; one rule for every page with a table (the engine
-  `browser_gate v23`, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
+  the overflow in pixels; one rule for every page with a table; and, since v24, a Tab walk
+  per page (forsgren#747): `FAIL: keyboard <variant> <page>: <selector>: focus shows no
+  visible change`, `... not reachable with Tab` or `... keyboard trap, ...`, known
+  findings in the baseline as `keyboard|<variant>|<page>|<selector>|reason` (the engine
+  `browser_gate v24`, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
   v4 = v3 plus the CLS interval from the load (default 1000 ms, no second read
   after axe) and the sideways measurement without scrollbar room (forsgren#377);
   the baseline format is unchanged, no migration.
@@ -882,8 +887,8 @@ The POST gates, on the generated site:
   a row whose overflow is gone is red, and an overflow with no row is red. Chrome
   runs with a fresh temporary profile, the sandbox on, a scrubbed environment and
   a loopback-only resolver. The shrink-only baseline
-  (`Scripts/browser_gate_baseline.txt`) holds one sideways row (the settings
-  table at 390x844) and the exceptions (`Scripts/browser_gate_exceptions.txt`)
+  (`Scripts/browser_gate_baseline.txt`) holds three sideways rows (the settings
+  table at 390x844, 640x800 and 320x568) and the exceptions (`Scripts/browser_gate_exceptions.txt`)
   have no rows; a missing file is exit 2.
   A baseline per platform (forsgren#642): the widths are px, and fonts render
   differently on Linux, where Quality's browser jobs run (`ubuntu-latest`), than

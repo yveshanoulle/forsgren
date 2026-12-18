@@ -8,3 +8,6 @@
 # the default page has today, recorded when the default variant was added.
 sideways|light|/tbd.html|1280x800|table 1|60|the default TBD table (tbd_figures not set) scrolls inside its box today; shrink-only, it must not grow (forsgren#626)
 sideways|light|/tbd.html|390x844|table 1|950|the default TBD table (tbd_figures not set) scrolls inside its box today; shrink-only, it must not grow (forsgren#626)
+# Zoom widths (forsgren#747, browser_gate v24): the same tables at 640x800 and 320x568 (200 and 400 percent zoom of a 1280 px window), one row each, the same debt as their 390x844 rows (a table in its box falls one pixel per pixel the window grows).
+sideways|light|/tbd.html|640x800|table 1|700|the default TBD table (tbd_figures not set) scrolls inside its box today; shrink-only, it must not grow (forsgren#626) (zoom widths, forsgren#747)
+sideways|light|/tbd.html|320x568|table 1|1020|the default TBD table (tbd_figures not set) scrolls inside its box today; shrink-only, it must not grow (forsgren#626) (zoom widths, forsgren#747)

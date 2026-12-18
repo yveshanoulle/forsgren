@@ -49,8 +49,8 @@ fi
 
 # 4: the variant's baseline holds /tbd.html rows only, one per width.
 ROWS="$(grep -v '^#' "$BASELINE" 2>/dev/null | cut -d'|' -f1-4 | tr '\n' ' ' || true)"
-if [[ "$ROWS" == "sideways|light|/tbd.html|1280x800 sideways|light|/tbd.html|390x844 " ]]; then
-  echo "  ok: 4: the variant's baseline has the /tbd.html rows at both widths and no other"
+if [[ "$ROWS" == "sideways|light|/tbd.html|1280x800 sideways|light|/tbd.html|390x844 sideways|light|/tbd.html|640x800 sideways|light|/tbd.html|320x568 " ]]; then
+  echo "  ok: 4: the variant's baseline has the /tbd.html rows at the four widths and no other"
 else
   fail "4: the variant's baseline rows are \"${ROWS}\""
 fi

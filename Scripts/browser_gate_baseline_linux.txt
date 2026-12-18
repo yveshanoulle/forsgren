@@ -9,8 +9,12 @@
 #   axe|<variant>|<page>|<rule>|<selector>|reason
 #   cls|<variant>|<page>|<value>|reason
 #   sideways|<variant>|<page>|<viewport>|<what>|<px>|reason
+#   keyboard|<variant>|<page>|<selector>|reason   (v24, forsgren#747)
 #
 # The rows: the FAIL lines of the browser gate in the first Quality run on
 # ubuntu-latest, run 42393428814 (forsgren#642, step 2), each with the width of
 # its macOS row in its reason.
 sideways|light|/settings.html|390x844|table 1|346|the settings table scrolls inside its box by design (forsgren#38); shrink-only until its follow-up issue of forsgren#350 (decision #364); 346 px measured on GitHub's ubuntu-latest Chrome in Quality run 42393428814 (forsgren#642), the macOS row is 346 px
+# Zoom widths (forsgren#747, browser_gate v24): the same tables at 640x800 and 320x568 (200 and 400 percent zoom of a 1280 px window), one row each, the same debt as their 390x844 rows (a table in its box falls one pixel per pixel the window grows). These rows were derived from the 390x844 rows on that rule, not measured on Linux: the first Linux run shows any difference.
+sideways|light|/settings.html|640x800|table 1|96|the settings table scrolls inside its box by design (forsgren#38); shrink-only until its follow-up issue of forsgren#350 (decision #364); 346 px measured on GitHub's ubuntu-latest Chrome in Quality run 42393428814 (forsgren#642), the macOS row is 346 px (zoom widths, forsgren#747)
+sideways|light|/settings.html|320x568|table 1|416|the settings table scrolls inside its box by design (forsgren#38); shrink-only until its follow-up issue of forsgren#350 (decision #364); 346 px measured on GitHub's ubuntu-latest Chrome in Quality run 42393428814 (forsgren#642), the macOS row is 346 px (zoom widths, forsgren#747)

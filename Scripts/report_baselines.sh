@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: report_baselines v5
+# canon: report_baselines v6
+# v6 (forsgren#747): the keyboard rows of browser_gate v24 (variant | page | selector | reason) are listed, and counted in the summary line; a baseline with such a row no longer fails the step as a malformed row
 # Scripts/report_baselines.sh <language|browser|image> [data-dir] (estate issue 300)
 #
 # Renders one gate's baseline data as markdown tables, so what a site has
@@ -13,7 +14,8 @@
 #              comment line, else its name), each as: the axe rows (variant | page |
 #              rule | selector | reason), the CLS rows (variant | page | value |
 #              reason), the sideways rows (v4, forsgren#350: variant | page |
-#              viewport | what | px | reason), then a summary by rule and by page
+#              viewport | what | px | reason), the keyboard rows (v6, forsgren#747:
+#              variant | page | selector | reason), then a summary by rule and by page
 #              with counts
 #   image      Scripts/image_size_exceptions.txt (path | bytes | reason)
 #
@@ -323,11 +325,20 @@ render_browser_file() {
       page_side[trim($3)]++; pages[trim($3)] = 1
       next
     }
-    { bad("a row starts with axe, cls or sideways"); next }
+    $1 == "keyboard" {
+      if (NF < 5) { bad("a keyboard row is keyboard|variant|page|selector|reason"); next }
+      selector = $4
+      for (i = 5; i < NF; i++) selector = selector "|" $i
+      if (trim($NF) == "") { bad("a row needs a reason"); next }
+      kb++
+      kb_line[kb] = "| " cell(trim($2)) " | " cell(trim($3)) " | " code(trim(selector)) " | " cell(trim($NF)) " |"
+      next
+    }
+    { bad("a row starts with axe, cls, sideways or keyboard"); next }
     END {
       if (failed) exit 1
-      if (axe + cls + side == 0) { print "**Baseline** (\140'"$base"'\140): no rows (empty baseline)."; exit 0 }
-      print "**Baseline** (\140'"$base"'\140): " axe + 0 " axe rows, " cls + 0 " CLS rows, " side + 0 " sideways rows. The baseline only shrinks; the gate is red for a new finding and for a stale row."
+      if (axe + cls + side + kb == 0) { print "**Baseline** (\140'"$base"'\140): no rows (empty baseline)."; exit 0 }
+      print "**Baseline** (\140'"$base"'\140): " axe + 0 " axe rows, " cls + 0 " CLS rows, " side + 0 " sideways rows, " kb + 0 " keyboard rows. The baseline only shrinks; the gate is red for a new finding and for a stale row."
       print ""
       print "**axe findings** (" axe + 0 ")"
       print ""
@@ -354,6 +365,15 @@ render_browser_file() {
         print "| variant | page | viewport | what | px | reason |"
         print "|---|---|---|---|---|---|"
         for (i = 1; i <= side; i++) print side_line[i]
+      }
+      print ""
+      print "**Keyboard findings** (" kb + 0 ")"
+      print ""
+      if (kb == 0) print "no rows (empty baseline)"
+      else {
+        print "| variant | page | selector | reason |"
+        print "|---|---|---|---|"
+        for (i = 1; i <= kb; i++) print kb_line[i]
       }
       print ""
       print "**By rule** (axe rows)"

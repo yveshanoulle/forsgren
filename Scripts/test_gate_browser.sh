@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_gate_browser v38
+# canon: test_gate_browser v39
+# v39 (forsgren#747, the cases and proofs of browser_gate v24): cases 60 to 60c, a page that overflows at 640x800 and 320x568 (200 and 400 percent zoom) and not at 1280x800 is red naming each width, and green with a row for each; cases 61 to 65, the Tab walk: a clean page with a link, a button and an input (green, 3 stops), a link with `outline: none` and no other focus style (red, `focus shows no visible change`, no page text in the output), links whose focus shows a background, a shadow or an underline instead (green), an element Tab never reaches (red), a keyboard trap (red), and the elements the walk leaves out (closed details, display:none, disabled, tabindex -1, inert, the other radios of a group: green); cases 66 to 68d, the `keyboard|<variant>|<page>|<selector>|reason` baseline row (equal: a WARN, counted; gone: red stale; a row without a reason, listed twice, naming no variant or malformed: exit 2); proofs Kz (the zoom widths removed), Ka (the focus comparison always saying changed), Kb (the unreached check removed), Kc (the trap judgement removed) and Kd (the keyboard stale check removed); the sideways cases 45, N and O carry the row of the new 320x568 width, and the OK line names four widths and the Tab walk
 # forsgren#718 fixes in v38 (a site's CI red): proof U's mutant sent its pieces 0 ms apart, still one timer per piece, and on a busy machine (the proofs side by side, other Chromes) that timer fired late, the browser painted the first piece and the mutant was red (CLS 0.0041...); the mutant now sends the pieces with no pause at all (the timer line removed as well), and the proof runs with a seam that fires every 0 ms timer of the engine 150 ms late (LATE_TIMER_SEAM), so the busy machine is there on every run: main's mutant is red with it, every time, with the CI value
 # v38 (forsgren#715, CI red): case 59's seam ends the page's renderer with chrome://kill (the renderer exits at once, no crash dump) instead of Page.crash, whose crash dump a kernel core handler held back on GitHub's ubuntu-latest, so no crash was reported within 30 s there; the seam's answer is shown when the case is red. The helper of proofs La and Lb is mutant_chrome_main (was m53_mutant), so the mutation it applies runs inside a mutant_ function, as the parallel mutants self-test (h) holds
 # v37 (forsgren#710): case 59, a page whose renderer is crashed during its check (Page.crash through the hook seam, once the page's own read of the shifts is pending) ends the run within 30 s with exit 1 and the named FAIL `could not be checked: its renderer ended during the check (Page crashed!)` (browser_gate v23); proof Cr, the engine without its listener for the page's 'error' event, is still running 30 s after the crash (it would wait for puppeteer's protocol timeout, 180 s), and is ended there
@@ -125,6 +126,25 @@
 #      green;
 #   N. the growth comparison dropped: case 46 turns green;
 #   O. the stale check of the sideways rows removed: case 48 turns green.
+# The zoom widths (forsgren#747, browser_gate v24): the sideways check also runs
+# at 640x800 and 320x568, a 1280 px window at 200 and 400 percent zoom:
+#  60. a page 700 px wide                     -> red at 640x800 (60 px) and at 320x568 (380 px), not at 1280x800
+#  60c. the same with a row for each width    -> green, 3 baselined
+# The Tab walk (v24), keyboard|<variant>|<page>|<selector>|reason:
+#  61. a clean page: a link, a button, an input        -> green, 3 stops
+#  62. a link with outline: none and nothing else      -> red, focus shows no visible change
+#  62b. links whose focus shows a background, a shadow or an underline instead -> green
+#  63. an element Tab never reaches (a script sends focus back to the first)   -> red, not reachable with Tab
+#  64. a keyboard trap (a script keeps focus on the second link)               -> red, keyboard trap
+#  65. closed details, display:none, disabled, tabindex -1, inert, the other radios of a group -> green
+#  66. a keyboard finding equal to its row  -> green, a WARN, counted
+#  67. a row whose finding is gone          -> red, stale
+#  68. a row without a reason, listed twice, naming no variant, malformed -> exit 2
+#   Kz. the zoom widths removed: case 60 no longer names 640x800;
+#   Ka. the focus comparison always saying changed: case 62 turns green;
+#   Kb. the unreached check removed: case 63 turns green;
+#   Kc. the trap judgement removed: case 64 no longer names the trap;
+#   Kd. the keyboard stale check removed: case 67 turns green.
 # The CLS interval starts at the load (forsgren#377):
 #  50. a page that reports a shift when it is read after the axe run -> green
 #   P. the CLS read moved back after the axe run: case 50 turns red.
@@ -284,9 +304,10 @@ done
 FIRST_CASES=(8 1 31 32 33 34 30 23 22
   2 3 4 5 6 7 9 10 11 12 13 14 16 17 18 24a 24b 24c 24d 24e 24f 25
   26 27 28 29 35a 35b 35c 35d 35e 35f 36a 36b 36c 37 38 38b 40 39a 39b
-  41 42 43 44 45 46 47 48 49a 49b 49c 49d 50 51 54 55 56 57 58a 58b 58c 58d 59)
+  41 42 43 44 45 46 47 48 49a 49b 49c 49d 50 51 54 55 56 57 58a 58b 58c 58d 59
+  60 60c 61 62 62b 63 64 65 66 67 68a 68b 68c 68d)
 SECOND_CASES=(19 20 21 55a 55b 55c 55d)
-SECOND_PROOFS=(a b c d e f g h i j k kslow l m n o p q t u y v w cr)
+SECOND_PROOFS=(a b c d e f g h i j k kslow l m n o p q t u y v w cr kz ka kb kc kd)
 SERIAL_CASES=(52h 52i 53j 53m 52a 52b 52c 52d 52e 52f 53 52g 52j 53d 53g 53h 53i 53l 54a 54b 54c 53e 53f)
 SERIAL_PROOFS=(r rb s x z dh la lb)
 # SHARD_FOLLOWERS: "<unit> <the cases and proofs that run in its shard>" (v30).
@@ -666,7 +687,7 @@ case_1() {
   own_fixtures clean
   run_gate_real clean
   want_green "1: a clean page" "OK: browser gate: 1 pages x 1 variants (light)"
-  for need in "CLS worst 0 " "viewport 1280x800" "variants (light)" "Chrome/" "interval 1000 ms" "no new sideways scroll at 1280x800 and 390x844 (0 baselined)"; do
+  for need in "CLS worst 0 " "viewport 1280x800" "variants (light)" "Chrome/" "interval 1000 ms" "no new sideways scroll at 1280x800, 390x844, 640x800 and 320x568 (0 baselined)" "Tab walk: 0 stops, no new keyboard finding (0 baselined)"; do
     if ! grep -qF -- "$need" <<< "$OUT"; then
       fail "15: the OK line does not record '${need}'. Output: ${OUT}"
       return 0
@@ -1066,16 +1087,17 @@ case_43() {
 case_44() {
   own_fixtures wraps
   run_gate wraps
-  want_green "44: a long cell that wraps inside its table" "no new sideways scroll at 1280x800 and 390x844 (0 baselined)"
+  want_green "44: a long cell that wraps inside its table" "no new sideways scroll at 1280x800, 390x844, 640x800 and 320x568 (0 baselined)"
 }
 
 # 45-49: the sideways baseline, on case 41's page (210 px at 390x844).
 case_45() {
   with_file phonewide baseline.txt "sideways|light|/|390x844|table 1|210|${REASON}
+sideways|light|/|320x568|table 1|280|${REASON}
 "
   run_gate phonewide
   want_green "45: an overflow equal to its row" "WARN: baselined sideways scroll: light /: at 390x844 table 1 is 210 px wider than its box"
-  want_said "45b: and counted" "no new sideways scroll at 1280x800 and 390x844 (1 baselined)"
+  want_said "45b: and counted" "no new sideways scroll at 1280x800, 390x844, 640x800 and 320x568 (2 baselined)"
 }
 case_46() {
   with_file phonewide baseline.txt "sideways|light|/|390x844|table 1|209|${REASON}
@@ -1138,6 +1160,125 @@ case_51() {
   own_fixtures scrollbar
   run_gate scrollbar
   want_red "51: a page scrollbar does not change the measurement" "FAIL: light /: scrolls sideways at 390x844: table 1 is 210 px wider than its box"
+}
+
+# 60-68: the zoom widths and the Tab walk (forsgren#747). The body has no
+# margin, so a 700 px block overflows by 700 less the window's width: 60 px at
+# 640, 380 px at 320 (and 310 px at 390), none at 1280.
+make_site zoomwide "$(page '<div style="width: 700px">wide</div>' '<style>body { margin: 0; }</style>')"
+ZOOM_ROWS="sideways|light|/|390x844|the page|310|${REASON}
+sideways|light|/|640x800|the page|60|${REASON}
+sideways|light|/|320x568|the page|380|${REASON}
+"
+case_60() {
+  own_fixtures zoomwide
+  run_gate zoomwide
+  want_red "60: a page wider than the window at 200 percent zoom" "FAIL: light /: scrolls sideways at 640x800: the page is 60 px wider than the window"
+  want_said "60b: and at 400 percent zoom" "FAIL: light /: scrolls sideways at 320x568: the page is 380 px wider than the window"
+  if grep -qF -- "at 1280x800" <<< "$OUT"; then
+    fail "60d: the laptop width was blamed for a page that fits it. Output: ${OUT}"
+  else
+    echo "  ok: 60d: the laptop width is clean"
+  fi
+}
+case_60c() {
+  with_file zoomwide baseline.txt "$ZOOM_ROWS"
+  run_gate zoomwide
+  want_green "60c: a row for each width" "no new sideways scroll at 1280x800, 390x844, 640x800 and 320x568 (3 baselined)"
+}
+
+# The Tab walk. Every fixture has real focusable elements; the finding names
+# the element by its selector and never its text (PRIVATETEXT must not appear).
+make_site kbclean "$(page '<a href="#top">Home</a> <button type="button">Go</button> <input type="text" aria-label="Name">' '')"
+make_site kbnoring "$(page '<a id="solo" href="#solo">PRIVATETEXT</a> <button type="button">Go</button>' '<style>a#solo { outline: none; }</style>')"
+make_site kbother "$(page '<a id="bg" href="#bg">one</a> <a id="shadow" href="#shadow">two</a> <a id="line" href="#line">three</a>' '<style>a { outline: none; text-decoration: none; } a#bg:focus-visible { background: #ffff00; } a#shadow:focus-visible { box-shadow: 0 0 0 3px #000000; } a#line:focus-visible { text-decoration: underline; }</style>')"
+# A script that sends focus back to the first link when Tab leaves the second:
+# the third is never reached by Tab (it wraps, it does not trap).
+make_site kbwrap "$(page '<a href="#1">one</a> <a id="two" href="#2">two</a> <a id="three" href="#3">three</a><script>document.getElementById("two").addEventListener("keydown", function (e) { if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.querySelector("a").focus(); } });</script>' '')"
+# A script that keeps focus on the second link: a trap, and the third is never reached either.
+make_site kbtrap "$(page '<a href="#1">one</a> <a id="two" href="#2">two</a> <a id="three" href="#3">three</a><script>document.getElementById("two").addEventListener("keydown", function (e) { if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.getElementById("two").focus(); } });</script>' '')"
+# What the walk leaves out: nothing here may be reported, and the walk has 3 stops
+# (the summary, the radio group, the last link).
+make_site kbexcl "$(page '<details><summary>More</summary><a href="#in">inside</a></details> <a href="#none" style="display: none">hidden</a> <button type="button" disabled>off</button> <a href="#skip" tabindex="-1">skipped</a> <div inert><a href="#inert">inert</a></div> <input type="hidden" name="h" value="1"> <input type="radio" name="r" aria-label="first"> <input type="radio" name="r" aria-label="second"> <input type="radio" name="r" aria-label="third"> <a id="last" href="#last">last</a>' '')"
+case_61() {
+  own_fixtures kbclean
+  run_gate kbclean
+  want_green "61: a clean page with a link, a button and an input" "Tab walk: 3 stops, no new keyboard finding (0 baselined)"
+}
+case_62() {
+  own_fixtures kbnoring
+  run_gate kbnoring
+  want_red "62: a link with outline: none and no other focus style" "FAIL: keyboard light /: a#solo: focus shows no visible change"
+  if grep -qF -- "PRIVATETEXT" <<< "$OUT" || grep -qF -- "button" <<< "$OUT"; then
+    fail "62c: the output names page text, or blames the button whose focus ring is the browser's. Output: ${OUT}"
+  else
+    echo "  ok: 62c: no page text in the output, and the button is not blamed"
+  fi
+}
+case_62b() {
+  own_fixtures kbother
+  run_gate kbother
+  want_green "62b: focus shown by a background, a shadow or an underline instead of the outline" "Tab walk: 3 stops, no new keyboard finding (0 baselined)"
+}
+case_63() {
+  own_fixtures kbwrap
+  run_gate kbwrap
+  want_red "63: an interactive element Tab never reaches" "FAIL: keyboard light /: a#three: not reachable with Tab"
+  if grep -qF -- "keyboard trap" <<< "$OUT"; then
+    fail "63b: a wrap to the first element was taken for a trap. Output: ${OUT}"
+  else
+    echo "  ok: 63b: a wrap to the first element is not a trap"
+  fi
+}
+case_64() {
+  own_fixtures kbtrap
+  run_gate kbtrap
+  want_red "64: a keyboard trap" "FAIL: keyboard light /: a#two: keyboard trap, focus cycles through 1 element(s) and does not leave them"
+  want_said "64b: and the element behind the trap is not reachable" "FAIL: keyboard light /: a#three: not reachable with Tab"
+}
+case_65() {
+  own_fixtures kbexcl
+  run_gate kbexcl
+  want_green "65: closed details, display:none, disabled, tabindex -1, inert and the other radios are left out" "Tab walk: 3 stops, no new keyboard finding (0 baselined)"
+}
+case_66() {
+  with_file kbnoring baseline.txt "keyboard|light|/|a#solo|${REASON}
+"
+  run_gate kbnoring
+  want_green "66: a keyboard finding equal to its row" "WARN: baselined keyboard: light /: a#solo: focus shows no visible change"
+  want_said "66b: and counted" "(1 baselined)"
+}
+case_67() {
+  with_file kbnoring baseline.txt "keyboard|light|/|a#solo|${REASON}
+keyboard|light|/|a#gone|${REASON}
+"
+  run_gate kbnoring
+  want_red "67: a row whose finding is gone" "FAIL: stale baseline row: keyboard|light|/|a#gone is no longer found; remove it"
+}
+case_68a() {
+  with_file kbnoring baseline.txt 'keyboard|light|/|a#solo|
+'
+  run_gate kbnoring
+  want_exit "68a: a keyboard row without a reason" 2 "has no reason"
+}
+case_68b() {
+  with_file kbnoring baseline.txt "keyboard|light|/|a#solo|${REASON}
+keyboard|light|/|a#solo|${REASON}
+"
+  run_gate kbnoring
+  want_exit "68b: a keyboard row listed twice" 2 "listed twice"
+}
+case_68c() {
+  with_file kbnoring baseline.txt "keyboard|dark|/|a#solo|${REASON}
+"
+  run_gate kbnoring
+  want_exit "68c: a keyboard row naming no variant of the file" 2 "is not a variant of the variants file"
+}
+case_68d() {
+  with_file kbnoring baseline.txt "keyboard|light|/|${REASON}
+"
+  run_gate kbnoring
+  want_exit "68d: a keyboard row with a field missing" 2 "a row is keyboard|<variant>|<page>|<selector>|reason"
 }
 
 # 54-56: the delayed-delivery load (forsgren#611). A table of 30 narrow rows,
@@ -2437,7 +2578,7 @@ mutant_m() {
 }
 
 # N: the growth comparison dropped -> case 46 turns green.
-printf 'sideways|light|/|390x844|table 1|209|%s\n' "$REASON" > "${TMP}/phonewide/baseline.txt"
+printf 'sideways|light|/|390x844|table 1|209|%s\nsideways|light|/|320x568|table 1|280|%s\n' "$REASON" "$REASON" > "${TMP}/phonewide/baseline.txt"
 stage n phonewide
 mutant_n() {
   if mutant_engine "s/^    if (px > row.px) {/    if (false) {/"; then
@@ -2447,7 +2588,7 @@ mutant_n() {
 }
 
 # O: the stale check of the sideways rows removed -> case 48 turns green.
-printf 'sideways|light|/|390x844|table 1|210|%s\nsideways|light|/|1280x800|table 1|5|%s\n' "$REASON" "$REASON" > "${TMP}/phonewide/baseline.txt"
+printf 'sideways|light|/|390x844|table 1|210|%s\nsideways|light|/|320x568|table 1|280|%s\nsideways|light|/|1280x800|table 1|5|%s\n' "$REASON" "$REASON" "$REASON" > "${TMP}/phonewide/baseline.txt"
 stage o phonewide
 mutant_o() {
   if mutant_engine "s/if (!row.seen) findings.push(\`FAIL: stale baseline row: \${row.key}|\${row.text} no longer/if (false) findings.push(\`FAIL: stale baseline row: \${row.key}|\${row.text} no longer/"; then
@@ -2472,6 +2613,60 @@ mutant_q() {
   if mutant_engine "s/^  html.style.setProperty('scrollbar-gutter', 'auto', 'important');/  \/\/ kept/"; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_q"
     want_said "mutation proof Q: with the scrollbar kept, case 51 measures 225 px" "table 1 is 225 px wider than its box"
+  fi
+}
+
+# Kz: the zoom widths removed -> case 60 no longer names 640x800.
+stage kz zoomwide
+mutant_kz() {
+  if mutant_engine "/^  { width: 640, height: 800/d;/^  { width: 320, height: 568/d"; then
+    run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kz"
+    if grep -qF -- "at 640x800" <<< "$OUT"; then
+      fail "mutation proof Kz: the zoom width 640x800 was still measured. Output: ${OUT}"
+    else
+      echo "  ok: mutation proof Kz: without the zoom widths case 60 no longer names 640x800"
+    fi
+  fi
+}
+
+# Ka: the focus comparison always saying changed -> case 62 turns green.
+stage ka kbnoring
+mutant_ka() {
+  if mutant_engine "s/^const focusChanges = .*/const focusChanges = () => ['x'];/"; then
+    run_mutant "$MUTANT_ENGINE" "${TMP}/fx_ka"
+    want_green "mutation proof Ka: a focus comparison that always says changed turns case 62 green" "OK:"
+  fi
+}
+
+# Kb: the unreached elements not judged -> case 63 turns green.
+stage kb kbwrap
+mutant_kb() {
+  if mutant_engine "s/^    for (const selector of seen.unreached) this.judgeKeyboard/    for (const selector of []) this.judgeKeyboard/"; then
+    run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kb"
+    want_green "mutation proof Kb: without the unreached check case 63 turns green" "OK:"
+  fi
+}
+
+# Kc: the trap not judged -> case 64 no longer names it.
+stage kc kbtrap
+mutant_kc() {
+  if mutant_engine "s/^    if (end.how === 'trap') {/    if (false) {/"; then
+    run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kc"
+    if grep -qF -- "keyboard trap" <<< "$OUT"; then
+      fail "mutation proof Kc: the trap was still named. Output: ${OUT}"
+    else
+      echo "  ok: mutation proof Kc: without the trap judgement case 64 no longer names the trap"
+    fi
+  fi
+}
+
+# Kd: the stale check of the keyboard rows removed -> case 67 turns green.
+printf 'keyboard|light|/|a#solo|%s\nkeyboard|light|/|a#gone|%s\n' "$REASON" "$REASON" > "${TMP}/kbnoring/baseline.txt"
+stage kd kbnoring
+mutant_kd() {
+  if mutant_engine "s/^  for (const row of baseline.keyboardRows.values()) {/  for (const row of []) {/"; then
+    run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kd"
+    want_green "mutation proof Kd: without the keyboard stale check case 67 turns green" "OK:"
   fi
 }
 

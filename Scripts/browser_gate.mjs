@@ -1,4 +1,5 @@
-// canon: browser_gate v23
+// canon: browser_gate v24
+// v24 (forsgren#747, AnySurfer's zoom and keyboard self-tests; the issue's title says v22, the canon was already v23): (1) the sideways check also runs at 640x800 and 320x568, a 1280 px window at 200 percent and at 400 percent zoom; the judgement is the same (scrollWidth above clientWidth), a baseline `sideways` row may now name those two viewports, and the OK line names the four widths; the CLS stays at 1280x800. (2) A new per-page check, the Tab walk: Tab is pressed (a real key press, so :focus-visible matches) up to 2 x the interactive elements + 10 times, each stop is recorded, and the findings are `FAIL: keyboard <variant> <page>: <selector>: focus shows no visible change`, `... not reachable with Tab` and `... keyboard trap, ...`; the baseline has a new row kind, `keyboard|<variant>|<page>|<selector>|reason`, judged as an `axe` row (new red, a baselined finding that is gone red as stale). Every other row kind, the other findings and the exit statuses are unchanged. Cost: two more viewport changes per page and variant and one key press plus one read per Tab stop; no extra load.
 // v23 (forsgren#710): a page whose renderer ends during its check is named at once, `FAIL: <variant> <page>: could not be checked: its renderer ended during the check (Page crashed!)`: the engine closes that page as soon as puppeteer reports the crash (the page's 'error' event), so every call pending on it fails then; before, nothing listened for it, and the pending call waited for puppeteer's protocol timeout (180 s) and failed naming only the timeout (`Runtime.callFunctionOn timed out`). A Chrome whose browser process ends still ends the run at once. The findings of a page that is checked, the baseline format and the exit statuses are unchanged.
 // v22 (forsgren#682): a signal during the launch no longer waits for the launch once Chrome's process is known from its spawn (v17): release() ends Chrome's group at once, removes the profile and exits 128 plus the signal number. Before, it waited for the launch, bounded at 30 s, so a launch that did not finish kept the run alive up to 30 s after the signal. A signal before the spawn is seen still waits for the launch, bounded as before. The findings, the baseline format and the exit statuses are unchanged.
 // v21 (forsgren#682): a Chrome that makes no code-sign clone folder at launch (Chrome 157.0.8103.52 on macOS) leaves nothing to remove: when no new folder appeared during the launch the gate says so on stderr in one line, `this Chrome made no code-sign clone (nothing to remove)`, instead of reporting a folder kept for the nightly cleanup; one new folder is removed as before, and more than one (or an unreadable parent) is kept with its reason as before. The findings, the baseline format and the exit statuses are unchanged.
@@ -22,8 +23,10 @@
 //
 //   node Scripts/browser_gate.mjs <site-dir> <manifest.json> <exceptions.txt> <baseline.txt> <variants.txt>
 //
-// Changelog of the canon (the baseline format is the same in every version, so
-// no version needs a migration):
+// Changelog of the canon (an old baseline file is read unchanged by every
+// version, so no version needs a migration; v24 only adds the keyboard row):
+//   v24 = v23 plus the zoom widths and the Tab walk (forsgren#747, see the top
+//        of the file and "The Tab walk" below).
 //   v8 = v7 plus the wait for the paint (forsgren#620): after each piece the
 //        server waits its DELIVERY_GAP_MS and then until the page has painted
 //        what it has (two animation frames), or is held by its own first-paint
@@ -118,9 +121,17 @@
 //                                                   one sideways overflow (v3,
 //                                                   forsgren#350, decision
 //                                                   #364): <viewport> one of
-//                                                   SIDEWAYS_VIEWPORTS (390x844),
+//                                                   SIDEWAYS_VIEWPORTS (1280x800,
+//                                                   390x844, 640x800, 320x568),
 //                                                   <what> `the page` or
 //                                                   `table N`, <px> as measured.
+//   keyboard|<variant>|<page>|<selector>|reason     one keyboard finding (v24):
+//                                                   an element whose focus shows
+//                                                   no visible change, an
+//                                                   interactive element Tab never
+//                                                   reaches, or the first element
+//                                                   of a keyboard trap; the
+//                                                   selector may contain `|`.
 // A row names a variant of the variants file, or it is exit 2: a row without a
 // variant is malformed, there is no default.
 // Every baselined finding is printed as a WARN and counted. A finding that is
@@ -129,7 +140,35 @@
 // (lower the row), and a CLS above 0 with no row is red. A sideways overflow
 // is judged as a CLS: above its row red (grew), below it red (shrink the row),
 // equal a WARN, with no row red, and a row whose overflow is gone red (stale).
+// A keyboard finding is judged as an axe finding: not in the baseline is red
+// (new), a baselined one is a WARN, a row whose finding is gone is red (stale).
 // A missing baseline file is exit 2.
+//
+// The Tab walk (v24, forsgren#747), after the sideways check, at VIEWPORT, with
+// transitions and animations switched off through a constructed style sheet (a
+// focus ring that fades in would be read half-way): Tab is pressed until focus
+// leaves the document, returns to an element already visited, or the cap (2 x
+// the interactive elements + 10) is reached. Interactive: a[href], button,
+// input that is not hidden, select, textarea, summary (the first of its
+// details), [tabindex] of 0 or above, [contenteditable]. Left out: elements
+// that are not displayed or visible (checkVisibility, so display:none,
+// visibility:hidden, content-visibility:hidden), disabled ones (:disabled,
+// which includes a disabled fieldset), inert ones, a tabindex below 0, the
+// inside of a closed details, and all but the first radio of a named group
+// (the arrow keys move inside a group). Not walked: the content of iframes and
+// shadow roots. (a) The focus indicator: the element's style read while it has
+// focus, and again after focus was taken off it (blur) once the walk ended, so
+// the unfocused style is the element's own, read in the same document state
+// and with no transition running; a change in the outline (style, width,
+// colour, offset, counted only where the outline is drawn), the box shadow, a
+// border side (style, width, colour, counted only where drawn), the
+// background colour, the text colour, the text decoration (line, style,
+// colour, thickness), the opacity, the transform, or the element's box in the
+// document counts as visible. (b) An interactive element that was never
+// focused. (c) A trap: the walk returns to an element it visited, which is not
+// the first it visited (the first is the normal wrap round), or does not end
+// within the cap. No page text is read or printed, only the element's selector
+// (tag, id, class names and position, as axe names them).
 //
 // axe-core is an automated accessibility gate, not proof of complete WCAG
 // compliance.
@@ -159,8 +198,20 @@ const axe = require('axe-core');
 const VIEWPORT = { width: 1280, height: 800, deviceScaleFactor: 1 };
 // The widths sideways scrolling is measured at (forsgren#350): a laptop and a
 // phone. The first is VIEWPORT, the one the other checks use.
-const SIDEWAYS_VIEWPORTS = [VIEWPORT, { width: 390, height: 844, deviceScaleFactor: 1 }];
+// v24 (forsgren#747): and the 1280 px window at 200 percent and at 400 percent
+// zoom, 640 and 320 px wide (AnySurfer's zoom test).
+const SIDEWAYS_VIEWPORTS = [
+  VIEWPORT,
+  { width: 390, height: 844, deviceScaleFactor: 1 },
+  { width: 640, height: 800, deviceScaleFactor: 1 },
+  { width: 320, height: 568, deviceScaleFactor: 1 },
+];
 const sizeOf = (viewport) => `${viewport.width}x${viewport.height}`;
+// "a, b, c and d": the widths as the OK line says them.
+const sizesText = () => {
+  const sizes = SIDEWAYS_VIEWPORTS.map(sizeOf);
+  return `${sizes.slice(0, -1).join(', ')} and ${sizes[sizes.length - 1]}`;
+};
 // An overflow in whole pixels scrolls sideways when it is above 0.
 const scrollsSideways = (px) => px > 0;
 // The layout-shift measurement: this many cold loads, each read after this
@@ -195,6 +246,7 @@ const deliveryWords = `${DELIVERY_PIECES} pieces ${DELIVERY_GAP_MS} ms apart`;
 const axeKey = (variant, page, rule, selector) => `axe|${variant}|${page}|${rule}|${selector}`;
 const clsKey = (variant, page) => `${variant}|${page}`;
 const sidewaysKey = (variant, page, viewport, what) => `sideways|${variant}|${page}|${viewport}|${what}`;
+const keyboardKey = (variant, page, selector) => `keyboard|${variant}|${page}|${selector}`;
 const compared = (value) => value;
 const GATING_IMPACTS = ['serious', 'critical'];
 const CHROME_CANDIDATES = [
@@ -343,14 +395,15 @@ function readVariants(file) {
   return variants;
 }
 
-// The baseline: `axe|<variant>|<page>|<rule>|<selector>|reason` and
-// `cls|<variant>|<page>|<value>|reason`. A selector may contain `|`; the reason
+// The baseline: `axe|<variant>|<page>|<rule>|<selector>|reason`,
+// `cls|<variant>|<page>|<value>|reason`, the sideways rows and the keyboard rows. A selector may contain `|`; the reason
 // may not. Every row names a variant of the variants file.
 function readBaseline(file, variants) {
   if (!fs.existsSync(file)) die(`baseline file not found: ${file}`);
   const axeRows = new Map();
   const clsRows = new Map();
   const sidewaysRows = new Map();
+  const keyboardRows = new Map();
   const knownVariant = (at, variant) => {
     if (!variants.has(variant)) die(`${at}: '${variant}' is not a variant of the variants file (a row starts with its variant)`);
   };
@@ -381,11 +434,28 @@ function readBaseline(file, variants) {
       clsRows.set(key, { variant, page, text, value: Number(text), reason, seen: false });
     } else if (fields[0] === 'sideways') {
       readSidewaysRow(at, fields, knownVariant, sidewaysRows);
+    } else if (fields[0] === 'keyboard') {
+      readKeyboardRow(at, fields, knownVariant, keyboardRows);
     } else {
-      die(`${at}: unknown row kind (axe, cls or sideways)`);
+      die(`${at}: unknown row kind (axe, cls, sideways or keyboard)`);
     }
   });
-  return { axeRows, clsRows, sidewaysRows };
+  return { axeRows, clsRows, sidewaysRows, keyboardRows };
+}
+
+// One `keyboard|<variant>|<page>|<selector>|reason` row (v24). A selector may
+// contain `|`; the reason may not.
+function readKeyboardRow(at, fields, knownVariant, rows) {
+  if (fields.length < 5) die(`${at}: a row is keyboard|<variant>|<page>|<selector>|reason`);
+  const [, variant, page] = fields;
+  const selector = fields.slice(3, -1).join('|');
+  const reason = fields[fields.length - 1];
+  knownVariant(at, variant);
+  if (!page.startsWith('/') || selector === '') die(`${at}: a row is keyboard|<variant>|<page>|<selector>|reason, the page starting with /`);
+  if (reason === '') die(`${at}: ${variant} ${page} ${selector} has no reason; a baseline row names its reason`);
+  const key = keyboardKey(variant, page, selector);
+  if (rows.has(key)) die(`${at}: ${key} is listed twice`);
+  rows.set(key, { key, reason, seen: false });
 }
 
 // One `sideways|<variant>|<page>|<viewport>|<what>|<px>|reason` row (v3).
@@ -478,6 +548,137 @@ function measureSideways() {
   return found;
 }
 
+// The Tab walk (v24, forsgren#747). keyboardSetup, keyboardStop and keyboardEnd
+// run in the page, so each is self-contained; they share what keyboardSetup
+// keeps in window.__keyboardGate.
+
+// Before the walk: transitions and animations off (a constructed style sheet,
+// which a content security policy does not block), and the interactive
+// elements the walk must reach. Run in the page.
+function keyboardSetup() {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('*, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  // The style facts a visible focus indicator can be made of, as plain data.
+  const keyboardStyle = (element) => {
+    const style = getComputedStyle(element);
+    const side = (name) => {
+      const drawn = style.getPropertyValue(`border-${name}-style`) !== 'none' && style.getPropertyValue(`border-${name}-width`) !== '0px';
+      return drawn ? [style.getPropertyValue(`border-${name}-style`), style.getPropertyValue(`border-${name}-width`), style.getPropertyValue(`border-${name}-color`)].join(' ') : 'none';
+    };
+    const outlined = style.outlineStyle !== 'none' && style.outlineWidth !== '0px';
+    const box = element.getBoundingClientRect();
+    return {
+      outline: outlined ? [style.outlineStyle, style.outlineWidth, style.outlineColor, style.outlineOffset].join(' ') : 'none',
+      boxShadow: style.boxShadow,
+      borders: ['top', 'right', 'bottom', 'left'].map(side).join(' / '),
+      backgroundColor: style.backgroundColor,
+      color: style.color,
+      textDecoration: [style.textDecorationLine, style.textDecorationStyle, style.textDecorationColor, style.textDecorationThickness].join(' '),
+      opacity: style.opacity,
+      transform: style.transform,
+      box: [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map((value) => Math.round(value)).join(' '),
+    };
+  };
+  const selectorOf = (element) => {
+    const parts = [];
+    for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
+      const tag = node.localName;
+      if (node.id) {
+        parts.unshift(`${tag}#${CSS.escape(node.id)}`);
+        break;
+      }
+      let part = tag;
+      for (const name of node.classList) part += `.${CSS.escape(name)}`;
+      if (node.parentElement) {
+        const same = [...node.parentElement.children].filter((sibling) => sibling.localName === tag);
+        if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
+      }
+      parts.unshift(part);
+    }
+    return parts.join(' > ');
+  };
+  const reachable = (element) => {
+    if (!element.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true })) return false;
+    if (element.matches(':disabled') || element.closest('[inert]')) return false;
+    const tabindex = element.getAttribute('tabindex');
+    if (tabindex !== null && Number.parseInt(tabindex, 10) < 0) return false;
+    const closed = element.closest('details:not([open])');
+    if (closed && !(element.localName === 'summary' && element.parentElement === closed)) return false;
+    if (element.localName === 'summary') return element.parentElement?.querySelector(':scope > summary') === element;
+    return true;
+  };
+  const radioGroup = (element) => (element.localName === 'input' && element.type === 'radio' && element.name
+    ? `${element.form ? [...document.forms].indexOf(element.form) : -1}:${element.name}` : null);
+  const groups = new Set();
+  // A radio group is one stop (the arrow keys move inside it): its first radio
+  // stands for it.
+  const candidates = [...document.querySelectorAll(
+    'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex], [contenteditable]:not([contenteditable="false"])',
+  )].filter((element) => {
+    if (!reachable(element)) return false;
+    const group = radioGroup(element);
+    if (group === null) return true;
+    if (groups.has(group)) return false;
+    groups.add(group);
+    return true;
+  });
+  window.__keyboardGate = { selectorOf, radioGroup, style: keyboardStyle, candidates, seen: [], focused: [] };
+  return { candidates: candidates.length };
+}
+
+// After one Tab press: where focus is. left is true when it is on no element
+// (the body, the document, or out of the page); else the stop's index in the
+// elements seen so far, and, at its first visit, its focused style is kept.
+// Run in the page.
+function keyboardStop() {
+  const state = window.__keyboardGate;
+  const element = document.activeElement;
+  if (!element || element === document.body || element === document.documentElement) return { left: true };
+  let index = state.seen.indexOf(element);
+  if (index < 0) {
+    index = state.seen.push(element) - 1;
+    state.focused.push(state.style(element));
+  }
+  return { left: false, index };
+}
+
+// After the walk: focus taken off, each element seen read again, and which
+// interactive elements were never seen (a radio group counts as seen when any
+// of its radios was). Run in the page.
+function keyboardEnd() {
+  const state = window.__keyboardGate;
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const seenGroups = new Set(state.seen.map(state.radioGroup).filter((group) => group !== null));
+  return {
+    selectors: state.seen.map(state.selectorOf),
+    focused: state.focused,
+    unfocused: state.seen.map(state.style),
+    unreached: state.candidates
+      .filter((element) => !state.seen.includes(element) && !seenGroups.has(state.radioGroup(element)))
+      .map(state.selectorOf),
+  };
+}
+
+// The pure judgements of the walk (v24), run here.
+
+// The facts of a focus indicator that differ between the unfocused and the
+// focused style: an empty list is no visible change.
+const focusChanges = (unfocused, focused) => Object.keys(unfocused).filter((fact) => unfocused[fact] !== focused[fact]);
+
+// How a walk ended, or null while it goes on. stops are the indices of the
+// elements in the order they were first visited; stop is the element focus is
+// on now, or null when it is on none.
+//   left     focus is on no element: the end of the document;
+//   wrapped  focus came back to the first element: the normal wrap round;
+//   trap     focus came back to an element that is not the first: from is
+//            where its cycle starts in stops.
+function walkEnd(stops, stop) {
+  if (stop === null) return { how: 'left' };
+  if (!stops.includes(stop)) return null;
+  return stops[0] === stop ? { how: 'wrapped' } : { how: 'trap', from: stops.indexOf(stop) };
+}
+
 // Run in the page of the delayed load (v8): 'previous' while the document is
 // still the one of the load before, 'held' when its first-paint hold waits for
 // an element that is not parsed yet, 'painted' after two animation frames.
@@ -530,6 +731,8 @@ class PageCheck {
     this.baselinedAxe = 0;
     this.baselinedCls = 0;
     this.baselinedSideways = 0;
+    this.baselinedKeyboard = 0;
+    this.keyboardStops = 0;
     this.externalBlocked = 0;
     this.blocked = new Set();
     this.exceptedUrls = new Set();
@@ -753,6 +956,55 @@ class PageCheck {
     }
   }
 
+  // The Tab walk (v24, forsgren#747), at the laptop width, after the sideways
+  // check (which leaves the window at the narrowest width).
+  async checkKeyboard() {
+    await this.page.setViewport(VIEWPORT);
+    const { candidates } = await this.page.evaluate(keyboardSetup);
+    const cap = 2 * candidates + 10;
+    const stops = [];
+    let end = { how: 'cap' };
+    for (let press = 0; press < cap; press += 1) {
+      await this.page.keyboard.press('Tab');
+      const stop = await this.page.evaluate(keyboardStop);
+      const ended = walkEnd(stops, stop.left ? null : stop.index);
+      if (ended) {
+        end = ended;
+        break;
+      }
+      stops.push(stop.index);
+    }
+    const seen = await this.page.evaluate(keyboardEnd);
+    this.keyboardStops = stops.length;
+    for (const index of stops) {
+      if (focusChanges(seen.unfocused[index], seen.focused[index]).length === 0) {
+        this.judgeKeyboard(seen.selectors[index], 'focus shows no visible change');
+      }
+    }
+    for (const selector of seen.unreached) this.judgeKeyboard(selector, 'not reachable with Tab');
+    if (end.how === 'trap') {
+      const cycle = stops.slice(end.from);
+      this.judgeKeyboard(seen.selectors[cycle[0]], `keyboard trap, focus cycles through ${cycle.length} element(s) and does not leave them`);
+    } else if (end.how === 'cap') {
+      this.judgeKeyboard(seen.selectors[stops[stops.length - 1]] ?? 'html', `keyboard trap, focus neither left the elements nor came back within ${cap} Tab presses`);
+    }
+  }
+
+  // One keyboard finding against the baseline, as an axe finding is judged:
+  // listed is a WARN, not listed is new.
+  judgeKeyboard(selector, what) {
+    const row = this.baseline.keyboardRows.get(keyboardKey(this.variant, this.pagePath, selector));
+    if (row) {
+      if (row.seen) return;
+      row.seen = true;
+      this.baselinedKeyboard += 1;
+      this.warn(`baselined keyboard: ${this.label}: ${selector}: ${what}`);
+      return;
+    }
+    const line = `FAIL: keyboard ${this.label}: ${selector}: ${what}`;
+    if (!this.findings.includes(line)) this.findings.push(line);
+  }
+
   // One sideways overflow against the baseline (v3), as a CLS is judged.
   judgeSideways(viewport, what, overflow, px) {
     const row = this.baseline.sidewaysRows.get(sidewaysKey(this.variant, this.pagePath, viewport, what));
@@ -926,6 +1178,7 @@ async function checkPage(browser, origin, variant, pagePath, exceptions, baselin
     await check.checkDocument();
     await check.checkAxe();
     await check.checkSideways();
+    await check.checkKeyboard();
   } catch (error) {
     check.find(`could not be checked: ${check.crash ?? error.message}`);
   }
@@ -1259,6 +1512,9 @@ async function main() {
   for (const row of baseline.sidewaysRows.values()) {
     if (!row.seen) findings.push(`FAIL: stale baseline row: ${row.key}|${row.text} no longer scrolls sideways; remove it`);
   }
+  for (const row of baseline.keyboardRows.values()) {
+    if (!row.seen) findings.push(`FAIL: stale baseline row: ${row.key} is no longer found; remove it`);
+  }
   const warnings = checks.flatMap((check) => check.warnings);
   if (warnings.length > 0) console.log(warnings.join('\n'));
   if (findings.length > 0) {
@@ -1273,7 +1529,8 @@ async function main() {
     `doctype and charset present, console errors 0, failed requests 0 (${sum('excepted')} excepted), ` +
     `${sum('externalBlocked')} external requests blocked (listed), ` +
     `CLS worst ${clsWorst} (${sum('baselinedCls')} pages with a baselined CLS; each page also loaded once in ${deliveryWords}), ` +
-    `no new sideways scroll at ${SIDEWAYS_VIEWPORTS.map(sizeOf).join(' and ')} (${sum('baselinedSideways')} baselined) ` +
+    `no new sideways scroll at ${sizesText()} (${sum('baselinedSideways')} baselined), ` +
+    `Tab walk: ${sum('keyboardStops')} stops, no new keyboard finding (${sum('baselinedKeyboard')} baselined) ` +
     `(viewport ${VIEWPORT.width}x${VIEWPORT.height}, ${version}, interval ${CLS_INTERVAL_MS} ms)`,
   );
 }

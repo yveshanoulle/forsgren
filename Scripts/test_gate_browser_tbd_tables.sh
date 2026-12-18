@@ -84,7 +84,7 @@ else
 fi
 
 run_gate fits
-want_green "1: both tables fit" "no new sideways scroll at 1280x800 and 390x844 (0 baselined)"
+want_green "1: both tables fit" "no new sideways scroll at 1280x800, 390x844, 640x800 and 320x568 (0 baselined)"
 
 run_gate t2both
 want_red "2: table 2 wider than its box at the laptop width" "FAIL: light /: scrolls sideways at 1280x800: table 2 is 220 px wider than its box"

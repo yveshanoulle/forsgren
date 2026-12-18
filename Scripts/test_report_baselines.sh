@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_report_baselines v4
+# canon: test_report_baselines v5
+# v5 (forsgren#747): a keyboard row of browser_gate v24 is listed with its selector (a pipe in it escaped) and counted in the summary line (cases 4j, 4k), a keyboard row with no selector and no reason is a malformed row (case 9d), and an unknown kind is named with the four kinds (case 9c)
 # Scripts/test_report_baselines.sh (estate issue 300)
 #
 # Self-test for Scripts/report_baselines.sh, which renders the baseline data
@@ -91,6 +92,7 @@ axe|dark|/|color-contrast|a[href|=x]|reason two
 axe|light|/b.html|aria-required-parent|ul|reason three
 cls|light|/|0.5|reason four
 sideways|light|/b.html|390x844|table 1|361|reason five
+keyboard|light|/b.html|a[href|=x] > span|focus ring removed, shrink-only
 DATA
 cat > "$D/browser_gate_fixture_baseline.txt" <<'DATA'
 # Browser baseline: a second site
@@ -147,7 +149,8 @@ want_said "4d: the count by rule" "| color-contrast | 2 |"
 want_said "4e: the count by page" "| / | 2 | 1 | 0 |"
 want_said "4f: the second page" "| /b.html | 1 | 0 | 1 |"
 want_said "4i: a sideways row (v4)" "| light | /b.html | 390x844 | table 1 | 361 | reason five |"
-want_said "4j: the sideways count in the summary line" "1 CLS rows, 1 sideways rows."
+want_said "4j: the sideways and keyboard counts in the summary line" "1 CLS rows, 1 sideways rows, 1 keyboard rows."
+want_said "4k: a keyboard row, the pipe of its selector escaped (v5)" "| light | /b.html | \`a[href\\|=x] > span\` | focus ring removed, shrink-only |"
 want_said "4g: the fixture site's baseline is listed after it (forsgren#226)" "| light | /history.html | color-contrast | \`.chart-legend\` | fixture reason |"
 want_said "4h: under a heading from its first comment line" "**Browser baseline: a second site** ("
 run browser "$E"
@@ -158,8 +161,8 @@ O="${TMP}/mainonly"; mkdir -p "$O"; cp "$D/browser_gate_baseline.txt" "$O/"
 run browser "$O"
 want_green "5c: a site with only the main baseline prints its table" "| light | / | color-contrast | \`.nav-link\` | reason one |"
 want_lacks "5d: and no further heading (v3)" "second site"
-if [[ "$(grep -c '^\*\*' <<< "$OUT")" == "6" && "$(grep -c '^### ' <<< "$OUT")" == "1" ]]; then
-  echo "  ok: 5e: and only its own six labels and one section heading, nothing extra"
+if [[ "$(grep -c '^\*\*' <<< "$OUT")" == "7" && "$(grep -c '^### ' <<< "$OUT")" == "1" ]]; then
+  echo "  ok: 5e: and only its own seven labels and one section heading, nothing extra"
 else
   fail "5e: a main-only site prints something extra. Output: ${OUT}"
 fi
@@ -196,7 +199,10 @@ want_exit "9a: a malformed language row" 1 "line 1: a row is page|lang|rule|matc
 want_lacks "9b: no table on a malformed file" "| page |"
 printf 'zzz|x\n' > "$M/browser_gate_baseline.txt"
 run browser "$M"
-want_exit "9c: a browser row of an unknown kind" 1 "a row starts with axe, cls or sideways"
+want_exit "9c: a browser row of an unknown kind" 1 "a row starts with axe, cls, sideways or keyboard"
+printf 'keyboard|light|/a.html\n' > "$M/browser_gate_baseline.txt"
+run browser "$M"
+want_exit "9d: a keyboard row with no selector and no reason" 1 "a keyboard row is keyboard|variant|page|selector|reason"
 printf 'a.png|many|why\n' > "$M/image_size_exceptions.txt"
 run image "$M"
 want_exit "9d: an image row with bad bytes" 1 "a row needs whole bytes and a reason"
