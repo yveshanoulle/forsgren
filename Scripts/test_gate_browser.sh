@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_gate_browser v42
+# canon: test_gate_browser v43
+# v43 (browser_gate v28, Code Health, no behaviour change): no case changes; the engine is five files (Scripts/browser_gate.mjs and the sibling modules Scripts/browser_gate_page.mjs, browser_gate_baseline.mjs, browser_gate_chrome.mjs and browser_gate_basics.mjs), so a mutation proof's engine copy takes all of them beside it (mutant_engine, the wrapper proofs W and S) and names the module that holds the line it changes: D, E, O and Kd (the baseline keys and the stale rows) browser_gate_baseline.mjs, Q (the scrollbar gutter) browser_gate_page.mjs, Kz (the zoom widths) browser_gate_basics.mjs, and X, Z and Dh (the clone removal, the hook seam, Chrome's exit during the launch) browser_gate_chrome.mjs; D's pattern starts with `export const axeKey`; every other proof is as in v42
 # v42 (browser_gate v27, Code Health, no behaviour change): no case changes; the mutation proofs C (the page's response event), Kd (the stale check of the keyboard rows) and Cr (the page's error event) name the engine's new lines, the page's events now being registered from one table and the keyboard rows listed by the same function as the other kinds; every other proof and case is as in v41
 # v41 (browser_gate v26, Code Health, no behaviour change): no case changes; the mutation proofs E (the stale check of the baseline rows, now the filter of the one function that lists the unseen rows of the axe, cls and sideways kinds) and O (the sideways line of that list) name the engine's new lines; the proofs Kd and Ke and every case are as in v40
 # v40 (browser_gate v25, no site finding changes; the cases and the proof follow the same fix of a site's engine): the browser's own controls inside one element: case 69, an audio, a video and a date input walked through (green, 5 stops); case 70, a script that keeps focus on a video with controls, and case 71, a script that sends focus back to it, are still a keyboard trap (red, `focus cycles through 1 element(s)`) after 50 more presses; proof Ke (no presses allowed inside an element) turns case 69 red; proof Kd names the stale check of the keyboard rows by its new function; the v24 trap cases 63 and 64 and proofs Kb and Kc are unchanged
@@ -2449,12 +2450,25 @@ run_mutant() {
   FORSGREN_NODE_ROOT="$REPO_ROOT" at_fixture "$2" env -u FORSGREN_CLS_LOADS -u FORSGREN_CLS_INTERVAL_MS node "$1"
 }
 
-# mutant_engine <sed-expression>: this proof's engine copy, MUTANT_ENGINE, and the start
-# of its seconds; fails (returns 1) when the mutation changed nothing.
+# mutant_engine <sed-expression> [<module>]: this proof's engine copy, MUTANT_ENGINE,
+# and the start of its seconds; fails (returns 1) when the mutation changed nothing.
+# The engine is Scripts/browser_gate.mjs and its sibling modules (browser_gate_*.mjs,
+# v28): the copy has all of them under their own names, and the mutation is made in
+# <module> (a file name under Scripts/, by default the main one, which the copy
+# names engine.mjs).
 mutant_engine() {
   LAP=$SECONDS
+  local module="${2:-browser_gate.mjs}" sibling
   MUTANT_ENGINE="${MUTANT_DIR}/engine.mjs"
-  selftest_mutant "$ENGINE" "$MUTANT_ENGINE" "$1"
+  for sibling in "${REPO_ROOT}"/Scripts/browser_gate_*.mjs; do
+    cp "$sibling" "${MUTANT_DIR}/$(basename "$sibling")"
+  done
+  if [[ "$module" == browser_gate.mjs ]]; then
+    selftest_mutant "$ENGINE" "$MUTANT_ENGINE" "$1"
+  else
+    cp "$ENGINE" "$MUTANT_ENGINE"
+    selftest_mutant "${REPO_ROOT}/Scripts/${module}" "${MUTANT_DIR}/${module}" "$1"
+  fi
 }
 
 # A: only critical gates -> the serious fixture turns green.
@@ -2494,7 +2508,7 @@ mutant_c() {
 printf 'axe|light|/|color-contrast|#a|%s\n' "$REASON" > "${TMP}/two/baseline.txt"
 stage d two
 mutant_d() {
-  if mutant_engine 's/^\(const axeKey = .*\)[$]{selector}\(.*\)$/\1\2/'; then
+  if mutant_engine 's/^\(export const axeKey = .*\)[$]{selector}\(.*\)$/\1\2/' browser_gate_baseline.mjs; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_d"
     want_green "mutation proof D: ignoring the selector turns case 17 green" "OK:"
   fi
@@ -2504,7 +2518,7 @@ mutant_d() {
 printf 'axe|light|/|color-contrast|#a|%s\naxe|light|/|color-contrast|#b|%s\naxe|light|/|color-contrast|#gone|%s\n' "$REASON" "$REASON" "$REASON" > "${TMP}/two/baseline.txt"
 stage e two
 mutant_e() {
-  if mutant_engine "s/filter((row) => !row.seen)/filter((row) => false \&\& !row.seen)/"; then
+  if mutant_engine "s/filter((row) => !row.seen)/filter((row) => false \&\& !row.seen)/" browser_gate_baseline.mjs; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_e"
     want_green "mutation proof E: without the stale check case 18 turns green" "OK:"
   fi
@@ -2627,7 +2641,7 @@ mutant_n() {
 printf 'sideways|light|/|390x844|table 1|210|%s\nsideways|light|/|320x568|table 1|280|%s\nsideways|light|/|1280x800|table 1|5|%s\n' "$REASON" "$REASON" "$REASON" > "${TMP}/phonewide/baseline.txt"
 stage o phonewide
 mutant_o() {
-  if mutant_engine "s/^    \.\.\.unseen(baseline\.sidewaysRows, .*/    \/\/ removed/"; then
+  if mutant_engine "s/^    \.\.\.unseen(baseline\.sidewaysRows, .*/    \/\/ removed/" browser_gate_baseline.mjs; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_o"
     want_green "mutation proof O: without the sideways stale check case 48 turns green" "OK:"
   fi
@@ -2646,7 +2660,7 @@ mutant_p() {
 # Q: the page scrollbar not taken away while measuring -> case 51 says 225.
 stage q scrollbar
 mutant_q() {
-  if mutant_engine "s/^  html.style.setProperty('scrollbar-gutter', 'auto', 'important');/  \/\/ kept/"; then
+  if mutant_engine "s/^  html.style.setProperty('scrollbar-gutter', 'auto', 'important');/  \/\/ kept/" browser_gate_page.mjs; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_q"
     want_said "mutation proof Q: with the scrollbar kept, case 51 measures 225 px" "table 1 is 225 px wider than its box"
   fi
@@ -2655,7 +2669,7 @@ mutant_q() {
 # Kz: the zoom widths removed -> case 60 no longer names 640x800.
 stage kz zoomwide
 mutant_kz() {
-  if mutant_engine "/^  { width: 640, height: 800/d;/^  { width: 320, height: 568/d"; then
+  if mutant_engine "/^  { width: 640, height: 800/d;/^  { width: 320, height: 568/d" browser_gate_basics.mjs; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kz"
     if grep -qF -- "at 640x800" <<< "$OUT"; then
       fail "mutation proof Kz: the zoom width 640x800 was still measured. Output: ${OUT}"
@@ -2700,7 +2714,7 @@ mutant_kc() {
 printf 'keyboard|light|/|a#solo|%s\nkeyboard|light|/|a#gone|%s\n' "$REASON" "$REASON" > "${TMP}/kbnoring/baseline.txt"
 stage kd kbnoring
 mutant_kd() {
-  if mutant_engine "s/^    \.\.\.unseen(baseline\.keyboardRows, .*/    \/\/ removed/"; then
+  if mutant_engine "s/^    \.\.\.unseen(baseline\.keyboardRows, .*/    \/\/ removed/" browser_gate_baseline.mjs; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kd"
     want_green "mutation proof Kd: without the keyboard stale check case 67 turns green" "OK:"
   fi
@@ -2777,7 +2791,7 @@ stage w clean
 mutant_w() {
   local wmut="${MUTANT_DIR}/wmut"
   mkdir -p "${wmut}/Scripts" "${wmut}/node_modules/puppeteer-core" "${wmut}/node_modules/axe-core"
-  cp Scripts/browser_gate.mjs "${wmut}/Scripts/"
+  cp Scripts/browser_gate.mjs Scripts/browser_gate_*.mjs "${wmut}/Scripts/"
   while IFS= read -r lib; do cp "$lib" "${wmut}/Scripts/"; done < <(sed -n 's#^source \(Scripts/lib_[a-z_]*\.sh\)$#\1#p' Scripts/gate_browser.sh)
   if selftest_mutant Scripts/gate_browser.sh "${wmut}/Scripts/gate_browser.sh" 's/^if \[\[ "[$]OK_COUNT" -ne 1 \]\].*/if false; then/'; then
     LAP=$SECONDS
@@ -2860,7 +2874,7 @@ mutant_rb() {
 mutant_s() {
   local wmut="${MUTANT_DIR}/wmut"
   mkdir -p "${wmut}/Scripts"
-  cp Scripts/browser_gate.mjs "${wmut}/Scripts/"
+  cp Scripts/browser_gate.mjs Scripts/browser_gate_*.mjs "${wmut}/Scripts/"
   # The libraries the wrapper sources, read from it, so a library it gains comes
   # along (forsgren#642: lib_browser_baseline.sh).
   while IFS= read -r lib; do cp "$lib" "${wmut}/Scripts/"; done < <(sed -n 's#^source \(Scripts/lib_[a-z_]*\.sh\)$#\1#p' Scripts/gate_browser.sh)
@@ -2874,7 +2888,7 @@ mutant_s() {
 
 # X (site proof T, renamed: T is the delayed-delivery load here): the identified clone folder is never removed -> case 53h leaves it.
 mutant_x() {
-  if mutant_engine "s/await attempt(clone.folder, 'Chrome code-sign clone folder');//"; then
+  if mutant_engine "s/await attempt(clone.folder, 'Chrome code-sign clone folder');//" browser_gate_chrome.mjs; then
     # Through the seamed case 53h (site issue 61), so that other Chromes on the
     # machine cannot hide the missing removal.
     SEAM_CMD=(env FORSGREN_NODE_ROOT="$REPO_ROOT" node "$MUTANT_ENGINE")
@@ -2891,7 +2905,7 @@ mutant_x() {
 # Z (site proof U, renamed: U is the pieces without a pause here; site issue 61): the engine never calls the seam -> case 53e's slowdown is
 # not installed, which its marker check must see (before v18 this passed unseen).
 mutant_z() {
-  if mutant_engine "s/if (process.env.FORSGREN_GATE_BROWSER_HOOK) require/if (false) require/"; then
+  if mutant_engine "s/if (process.env.FORSGREN_GATE_BROWSER_HOOK) require/if (false) require/" browser_gate_chrome.mjs; then
     : > "$LOAD_MARKS"
     signal_case mutant_z self error env FORSGREN_NODE_ROOT="$REPO_ROOT" NODE_OPTIONS="--require=${LOAD_SEAM}" FORSGREN_GATE_BROWSER_HOOK="$LOAD_SEAM" node "$MUTANT_ENGINE"
     if grep -qx hooked "$LOAD_MARKS"; then
@@ -2908,7 +2922,7 @@ mutant_z() {
 # and still runs after its bound.
 mutant_dh() {
   local why
-  if mutant_engine "s/child.once('exit', died);/child.once('exit-never', died);/"; then
+  if mutant_engine "s/child.once('exit', died);/child.once('exit-never', died);/" browser_gate_chrome.mjs; then
     SIG_WAIT_S="$HELD_BOUND" signal_case mutant_dh self held env "FORSGREN_CHROME=${HELD_CHROME}" FORSGREN_NODE_ROOT="$REPO_ROOT" node "$MUTANT_ENGINE"
     end_holders
     why="$(held_verdict)"

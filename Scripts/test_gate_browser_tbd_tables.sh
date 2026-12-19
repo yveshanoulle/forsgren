@@ -101,6 +101,8 @@ never_said "4b: table 2, which fits, is never blamed" "table 2 is"
 
 # Mutation proofs: the engine copied, one line changed.
 MUTANT="${TMP}/engine.mjs"
+# The engine is Scripts/browser_gate.mjs and its sibling modules (v28): the copy has them beside it.
+cp Scripts/browser_gate_*.mjs "${TMP}/"
 
 # A: the sideways check removed -> case 2 turns green.
 if selftest_mutant "$ENGINE" "$MUTANT" "s/^    await check.checkSideways();/    \/\/ removed/"; then
@@ -109,8 +111,11 @@ if selftest_mutant "$ENGINE" "$MUTANT" "s/^    await check.checkSideways();/    
 fi
 
 # B: every table named table 1 -> table 2's overflow is no longer told apart.
+# The line is in the page module, which the copy of the engine imports from beside
+# it: the main module is the unchanged engine again, the page module the mutant.
+cp "$ENGINE" "$MUTANT"
 # shellcheck disable=SC2016 # a sed expression: the backticks and ${} are the engine's text
-if selftest_mutant "$ENGINE" "$MUTANT" 's/`table ${index + 1}`/`table 1`/'; then
+if selftest_mutant "${REPO_ROOT}/Scripts/browser_gate_page.mjs" "${TMP}/browser_gate_page.mjs" 's/`table ${index + 1}`/`table 1`/'; then
   run_engine "$MUTANT" t2both
   never_said "mutation proof B: without the table number case 2 never names table 2" "table 2 is"
 fi

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_gate_browser_process v8
+# canon: test_gate_browser_process v9
+# v9 (browser_gate v28, Code Health, no behaviour change): the engine is Scripts/browser_gate.mjs and its sibling modules (browser_gate_*.mjs), so the engine copies of proofs R, Rb and S take the siblings beside them; no case or proof changes
 # v8 (forsgren#682): a signal case starts its command with SIGINT, SIGTERM and SIGHUP at their default: under nohup (as FBP is started) SIGHUP came in ignored, a shell cannot trap a signal it was started with ignored, so the wrapper dropped case 52d's SIGHUP and the gate ran on
 # v7 (forsgren#642): case 53k, a launch that fails before Chrome's process is seen ending (its pipe closed first, as a dying Chrome's is read on Linux, where 53j got TargetCloseError in Quality run 42406819133) still names the death, Chrome's last lines on stderr and then the launch's own error (browser_gate v19)
 # v6 (forsgren#642): Linux. A signal case's TMPDIR is a folder of its own straight under the temp root (tmp_dir), its output under TMP: under TMP/sig_<label> the path of Chrome's singleton socket, which on Linux lies in the profile, passed the 107 characters of a Unix socket and Chrome aborted (SIGABRT) during the launch; the singleton folders are asserted where the platform puts them (own_place_why: in the profile on Linux, outside it on macOS), the decoy of another Chrome lies in the shared temp folder on Linux, and proof V asserts on Linux that the folders go with the profile; case 53j: a Chrome that dies during the launch is named with its last lines on stderr (browser_gate v18); proofs S and Sb copy the libraries the wrapper sources, read from it
@@ -432,6 +433,9 @@ fi
 
 # Mutation proofs: the engine copy is run directly, with the real node_modules.
 MUT="${TMP}/mutants"
+# The engine is Scripts/browser_gate.mjs and its sibling modules (v28): the copy has them beside it.
+mkdir -p "$MUT"
+cp Scripts/browser_gate_*.mjs "${MUT}/"
 
 # V: no cleanup of the singleton folders -> the case names the folders it left
 # (this test then removes them itself).
@@ -481,7 +485,7 @@ fi
 # closed pipe (SIG_HOLDER_GONE) so that branch is proved on every run.
 WMUT="${TMP}/wmut"
 mkdir -p "${WMUT}/Scripts"
-cp Scripts/browser_gate.mjs "${WMUT}/Scripts/"
+cp Scripts/browser_gate.mjs Scripts/browser_gate_*.mjs "${WMUT}/Scripts/"
 # The libraries the wrapper sources, read from it, so a library it gains comes
 # along (forsgren#642: lib_browser_baseline.sh).
 while IFS= read -r lib; do cp "$lib" "${WMUT}/Scripts/"; done < <(sed -n 's#^source \(Scripts/lib_[a-z_]*\.sh\)$#\1#p' Scripts/gate_browser.sh)

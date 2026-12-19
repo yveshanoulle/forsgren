@@ -544,7 +544,7 @@ on PATH and holds it to the version `.nvmrc` or `go.mod` pins, and then `npm ci`
 Chrome is the hosted image's: the runner-images Ubuntu readme lists "Google
 Chrome" and "Chromium" under "Browsers and Drivers", and the image installs
 Google Chrome from its `.deb` (`/usr/bin/google-chrome`) and links Chromium as
-`/usr/bin/chromium`; `Scripts/browser_gate.mjs` tries the macOS path, then
+`/usr/bin/chromium`; `Scripts/browser_gate_chrome.mjs` tries the macOS path, then
 `/usr/bin/google-chrome`, so it opens Google Chrome there with no change.
 **A baseline per platform.** The browser baselines hold widths in px, and fonts
 render differently on Linux than on macOS, so one file cannot hold both.

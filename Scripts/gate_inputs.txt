@@ -69,6 +69,10 @@ browser gate self-test|in|Scripts/test_gate_browser.sh
 browser gate self-test|in|Scripts/lib_gate_browser_selftest.sh
 browser gate self-test|in|Scripts/gate_browser.sh
 browser gate self-test|in|Scripts/browser_gate.mjs
+browser gate self-test|in|Scripts/browser_gate_baseline.mjs
+browser gate self-test|in|Scripts/browser_gate_basics.mjs
+browser gate self-test|in|Scripts/browser_gate_chrome.mjs
+browser gate self-test|in|Scripts/browser_gate_page.mjs
 browser gate self-test|in|Scripts/lib_selftest.sh
 browser gate self-test|in|Scripts/lib_tmp.sh
 browser gate self-test|in|Scripts/lib_site_settings.sh
@@ -95,6 +99,10 @@ browser gate process self-test|in|Scripts/lib_gate_browser_selftest.sh
 browser gate process self-test|in|Scripts/test_gate_browser.sh
 browser gate process self-test|in|Scripts/gate_browser.sh
 browser gate process self-test|in|Scripts/browser_gate.mjs
+browser gate process self-test|in|Scripts/browser_gate_baseline.mjs
+browser gate process self-test|in|Scripts/browser_gate_basics.mjs
+browser gate process self-test|in|Scripts/browser_gate_chrome.mjs
+browser gate process self-test|in|Scripts/browser_gate_page.mjs
 browser gate process self-test|in|Scripts/lib_selftest.sh
 browser gate process self-test|in|Scripts/lib_tmp.sh
 browser gate process self-test|in|Scripts/lib_site_settings.sh
@@ -121,6 +129,10 @@ browser gate|in|Scripts/lib_selftest.sh
 browser gate|in|Scripts/lib_tmp.sh
 browser gate|in|Scripts/build_site.sh
 browser gate|in|Scripts/browser_gate.mjs
+browser gate|in|Scripts/browser_gate_baseline.mjs
+browser gate|in|Scripts/browser_gate_basics.mjs
+browser gate|in|Scripts/browser_gate_chrome.mjs
+browser gate|in|Scripts/browser_gate_page.mjs
 browser gate|in|Scripts/lib_site_settings.sh
 browser gate|in|Scripts/site_settings.txt
 browser gate|in|Scripts/browser_gate_baseline.txt
@@ -155,6 +167,10 @@ browser gate (fixture site) self-test|in|Scripts/lib_browser_baseline.sh
 browser gate (fixture site) self-test|in|Scripts/gate_browser_fixture.sh
 browser gate (fixture site) self-test|in|Scripts/build_fixture_site.sh
 browser gate (fixture site) self-test|in|Scripts/browser_gate.mjs
+browser gate (fixture site) self-test|in|Scripts/browser_gate_baseline.mjs
+browser gate (fixture site) self-test|in|Scripts/browser_gate_basics.mjs
+browser gate (fixture site) self-test|in|Scripts/browser_gate_chrome.mjs
+browser gate (fixture site) self-test|in|Scripts/browser_gate_page.mjs
 browser gate (fixture site) self-test|in|Scripts/lib_selftest.sh
 browser gate (fixture site) self-test|in|Scripts/lib_tmp.sh
 browser gate (fixture site) self-test|in|Scripts/lib_site_settings.sh
@@ -192,6 +208,10 @@ browser gate (fixture site)|in|Scripts/browser_gate_baseline_linux.txt
 browser gate (fixture site)|in|Scripts/lib_browser_baseline.sh
 browser gate (fixture site)|in|Scripts/build_fixture_site.sh
 browser gate (fixture site)|in|Scripts/browser_gate.mjs
+browser gate (fixture site)|in|Scripts/browser_gate_baseline.mjs
+browser gate (fixture site)|in|Scripts/browser_gate_basics.mjs
+browser gate (fixture site)|in|Scripts/browser_gate_chrome.mjs
+browser gate (fixture site)|in|Scripts/browser_gate_page.mjs
 browser gate (fixture site)|in|Scripts/lib_site_settings.sh
 browser gate (fixture site)|in|Scripts/site_settings.txt
 browser gate (fixture site)|in|Scripts/browser_gate_exceptions.txt
@@ -282,6 +302,10 @@ step summary isolation|in|Scripts/browser_gate_fixture_baseline.txt
 step summary isolation|in|Scripts/browser_gate_fixture_baseline_linux.txt
 step summary isolation|in|Scripts/browser_gate_variants.txt
 step summary isolation|in|Scripts/browser_gate.mjs
+step summary isolation|in|Scripts/browser_gate_baseline.mjs
+step summary isolation|in|Scripts/browser_gate_basics.mjs
+step summary isolation|in|Scripts/browser_gate_chrome.mjs
+step summary isolation|in|Scripts/browser_gate_page.mjs
 step summary isolation|in|Scripts/build_site.sh
 step summary isolation|in|Scripts/check_shellcheck.sh
 step summary isolation|in|Scripts/ci_job_groups.txt

@@ -602,7 +602,7 @@ jobs:
   # environment without Homebrew prefixes, setup-node,
   # Scripts/install_tools_linux.sh with the job's own list (held to go.mod and
   # .nvmrc) and npm ci; the hosted image's Chrome (/usr/bin/google-chrome, the
-  # first Linux path Scripts/browser_gate.mjs tries) is the one the self-tests
+  # first Linux path Scripts/browser_gate_chrome.mjs tries) is the one the self-tests
   # open, puppeteer-core comes from npm ci. No site build: all are PRE rows that
   # read no built site.
   browser_1:

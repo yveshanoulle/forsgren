@@ -822,7 +822,10 @@ The POST gates, on the generated site:
   entry name and every `shown` label, once each, and reads only the file's own
   shapes (a name that is not a double-quoted string, or a `shown` that is not a
   list of them, is exit 2). `Scripts/language_allowlist.txt` keeps names only.
-- **browser gate** (`Scripts/gate_browser.sh`, engine `Scripts/browser_gate.mjs`,
+- **browser gate** (`Scripts/gate_browser.sh`, engine `Scripts/browser_gate.mjs` and its
+  sibling modules `Scripts/browser_gate_page.mjs`, `Scripts/browser_gate_baseline.mjs`,
+  `Scripts/browser_gate_chrome.mjs` and `Scripts/browser_gate_basics.mjs` (v28: five files,
+  copied together),
   self-test `Scripts/test_gate_browser.sh` (`--shard N/M` since v30, forsgren#641:
   the cases dealt by the seconds of `Scripts/browser_gate_selftest_weights.txt`
   through `Scripts/lib_isolation_shard.sh`, every case in exactly one shard;
@@ -848,7 +851,7 @@ The POST gates, on the generated site:
   video or audio with controls and a date, time, datetime-local, month or week input,
   whose native controls take several Tab stops inside one element, is a trap only after
   50 more presses on it (the engine
-  `browser_gate v27`, the same checks in small named functions since v26 and fewer functions since v27, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
+  `browser_gate v28`, the same checks in small named functions since v26 and split into five modules since v28, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
   v4 = v3 plus the CLS interval from the load (default 1000 ms, no second read
   after axe) and the sideways measurement without scrollbar room (forsgren#377);
   the baseline format is unchanged, no migration.
@@ -922,7 +925,7 @@ The POST gates, on the generated site:
   red when the History page has no chart, the Daily or Issues page no rows, or
   the TBD page no Mainline Interval or no PR Lead Time with pull requests, so
   the fixture cannot go back to the placeholder. This gate then runs the browser
-  gate's engine (`Scripts/browser_gate.mjs`) on that site: the same checks, the
+  gate's engine (`Scripts/browser_gate.mjs` and its sibling modules) on that site: the same checks, the
   same manifest, exceptions and variants, and its own shrink-only baseline,
   `Scripts/browser_gate_fixture_baseline.txt` on macOS (only a ruling adds a row:
   today the sideways rows of decision #364, every table but the TBD one;
