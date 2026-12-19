@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_gate_browser v40
+# canon: test_gate_browser v41
+# v41 (browser_gate v26, Code Health, no behaviour change): no case changes; the mutation proofs E (the stale check of the baseline rows, now the filter of the one function that lists the unseen rows of the axe, cls and sideways kinds) and O (the sideways line of that list) name the engine's new lines; the proofs Kd and Ke and every case are as in v40
 # v40 (browser_gate v25, no site finding changes; the cases and the proof follow the same fix of a site's engine): the browser's own controls inside one element: case 69, an audio, a video and a date input walked through (green, 5 stops); case 70, a script that keeps focus on a video with controls, and case 71, a script that sends focus back to it, are still a keyboard trap (red, `focus cycles through 1 element(s)`) after 50 more presses; proof Ke (no presses allowed inside an element) turns case 69 red; proof Kd names the stale check of the keyboard rows by its new function; the v24 trap cases 63 and 64 and proofs Kb and Kc are unchanged
 # v39 (forsgren#747, the cases and proofs of browser_gate v24): cases 60 to 60c, a page that overflows at 640x800 and 320x568 (200 and 400 percent zoom) and not at 1280x800 is red naming each width, and green with a row for each; cases 61 to 65, the Tab walk: a clean page with a link, a button and an input (green, 3 stops), a link with `outline: none` and no other focus style (red, `focus shows no visible change`, no page text in the output), links whose focus shows a background, a shadow or an underline instead (green), an element Tab never reaches (red), a keyboard trap (red), and the elements the walk leaves out (closed details, display:none, disabled, tabindex -1, inert, the other radios of a group: green); cases 66 to 68d, the `keyboard|<variant>|<page>|<selector>|reason` baseline row (equal: a WARN, counted; gone: red stale; a row without a reason, listed twice, naming no variant or malformed: exit 2); proofs Kz (the zoom widths removed), Ka (the focus comparison always saying changed), Kb (the unreached check removed), Kc (the trap judgement removed) and Kd (the keyboard stale check removed); the sideways cases 45, N and O carry the row of the new 320x568 width, and the OK line names four widths and the Tab walk
 # forsgren#718 fixes in v38 (a site's CI red): proof U's mutant sent its pieces 0 ms apart, still one timer per piece, and on a busy machine (the proofs side by side, other Chromes) that timer fired late, the browser painted the first piece and the mutant was red (CLS 0.0041...); the mutant now sends the pieces with no pause at all (the timer line removed as well), and the proof runs with a seam that fires every 0 ms timer of the engine 150 ms late (LATE_TIMER_SEAM), so the busy machine is there on every run: main's mutant is red with it, every time, with the CI value
@@ -2502,7 +2503,7 @@ mutant_d() {
 printf 'axe|light|/|color-contrast|#a|%s\naxe|light|/|color-contrast|#b|%s\naxe|light|/|color-contrast|#gone|%s\n' "$REASON" "$REASON" "$REASON" > "${TMP}/two/baseline.txt"
 stage e two
 mutant_e() {
-  if mutant_engine "s/if (!row.seen)/if (false \&\& !row.seen)/"; then
+  if mutant_engine "s/filter((row) => !row.seen)/filter((row) => false \&\& !row.seen)/"; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_e"
     want_green "mutation proof E: without the stale check case 18 turns green" "OK:"
   fi
@@ -2625,7 +2626,7 @@ mutant_n() {
 printf 'sideways|light|/|390x844|table 1|210|%s\nsideways|light|/|320x568|table 1|280|%s\nsideways|light|/|1280x800|table 1|5|%s\n' "$REASON" "$REASON" "$REASON" > "${TMP}/phonewide/baseline.txt"
 stage o phonewide
 mutant_o() {
-  if mutant_engine "s/if (!row.seen) findings.push(\`FAIL: stale baseline row: \${row.key}|\${row.text} no longer/if (false) findings.push(\`FAIL: stale baseline row: \${row.key}|\${row.text} no longer/"; then
+  if mutant_engine "s/^    \.\.\.unseen(baseline\.sidewaysRows, .*/    \/\/ removed/"; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_o"
     want_green "mutation proof O: without the sideways stale check case 48 turns green" "OK:"
   fi

@@ -1,4 +1,5 @@
-// canon: browser_gate v25
+// canon: browser_gate v26
+// v26 (Code Health, no behaviour change): the engine is split into small named steps with the same findings, messages, baseline format and exit statuses as v25: every function has a cyclomatic complexity of 9 or less (most 5 or less), at most 4 parameters, no complex conditional and no function over about 60 lines; the main run reads its inputs (readInputs), launches Chrome (launchChrome), checks every page (checkEveryPage) and reports (report); the release is endChrome, releaseClone and reportNewClonesLeft; the closed-format files are read through rowsOf; the page's events are judged one function each (judgeResponse, judgeFailedRequest, judgeConsole, route); a PageCheck is given the run (browser, origin, exceptions, baseline) instead of six arguments; the server's answer is split (fileOf, answer); the in-page keyboard functions are smaller (isInTabOrder, isNamedRadio). The mutation proofs E and O of Scripts/test_gate_browser.sh name the stale check by its new lines.
 // v25 (the Tab walk, no new check): (1) a video or audio with `controls` and a date, time, datetime-local, month or week input take several Tab stops inside one element, so document.activeElement stays the same element for 2 or more presses; v24 read that as `keyboard trap, focus cycles through 1 element(s)`, a false positive on every such page. The walk now keeps pressing Tab while focus stays on one of them, up to 50 more presses (INNER_STOPS_MAX; the cap counts stops, as in v24, so these presses do not count against it) until focus changes: focus that still has not left is the trap it was, named as before; fewer presses are no finding and the walk goes on with the element after it. A plain link, or an element that is not one of these, that keeps focus is a trap exactly as in v24. (2) Code health only, same behaviour and same output: the v24 code is split into small functions (the keyboard baseline row is read by the same function as the axe row, the page-side functions are sent together by inPage, the judgements stay pure).
 // v24 (forsgren#747, AnySurfer's zoom and keyboard self-tests; the issue's title says v22, the canon was already v23): (1) the sideways check also runs at 640x800 and 320x568, a 1280 px window at 200 percent and at 400 percent zoom; the judgement is the same (scrollWidth above clientWidth), a baseline `sideways` row may now name those two viewports, and the OK line names the four widths; the CLS stays at 1280x800. (2) A new per-page check, the Tab walk: Tab is pressed (a real key press, so :focus-visible matches) up to 2 x the interactive elements + 10 times, each stop is recorded, and the findings are `FAIL: keyboard <variant> <page>: <selector>: focus shows no visible change`, `... not reachable with Tab` and `... keyboard trap, ...`; the baseline has a new row kind, `keyboard|<variant>|<page>|<selector>|reason`, judged as an `axe` row (new red, a baselined finding that is gone red as stale). Every other row kind, the other findings and the exit statuses are unchanged. Cost: two more viewport changes per page and variant and one key press plus one read per Tab stop; no extra load.
 // v23 (forsgren#710): a page whose renderer ends during its check is named at once, `FAIL: <variant> <page>: could not be checked: its renderer ended during the check (Page crashed!)`: the engine closes that page as soon as puppeteer reports the crash (the page's 'error' event), so every call pending on it fails then; before, nothing listened for it, and the pending call waited for puppeteer's protocol timeout (180 s) and failed naming only the timeout (`Runtime.callFunctionOn timed out`). A Chrome whose browser process ends still ends the run at once. The findings of a page that is checked, the baseline format and the exit statuses are unchanged.
@@ -347,58 +348,79 @@ function readPages(manifestFile) {
   return pages;
 }
 
+// The rows of a closed-format file: every line that is not blank and not a
+// comment, as { at, fields }, `at` naming the file and line for a refusal and
+// the fields split on `|` and trimmed. A missing file is refused.
+function rowsOf(file, what) {
+  if (!fs.existsSync(file)) die(`${what} file not found: ${file}`);
+  const rows = [];
+  fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+    if (line.trim() === '' || line.startsWith('#')) return;
+    rows.push({ at: `${file} line ${index + 1}`, fields: line.split('|').map((field) => field.trim()) });
+  });
+  return rows;
+}
+
 // Exceptions: `resource|reason` and `external|<url prefix>|reason`, one per
 // line; comments and blanks skipped.
 function readExceptions(file) {
-  if (!fs.existsSync(file)) die(`exceptions file not found: ${file}`);
-  const resources = new Map();
-  const externals = new Map();
-  fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-    if (line.trim() === '' || line.startsWith('#')) return;
-    const at = `${file} line ${index + 1}`;
-    const fields = line.split('|').map((field) => field.trim());
+  const exceptions = { resources: new Map(), externals: new Map() };
+  for (const { at, fields } of rowsOf(file, 'exceptions')) {
     if (fields[0] === 'external') {
-      if (fields.length !== 3) die(`${at}: an external row is external|<url prefix>|reason`);
-      const [, prefix, reason] = fields;
-      if (!/^https?:\/\/./.test(prefix)) die(`${at}: the external prefix must start with http:// or https://`);
-      if (reason === '') die(`${at}: ${prefix} has no reason; an exception names its reason`);
-      if (externals.has(prefix)) die(`${at}: ${prefix} is listed twice`);
-      externals.set(prefix, { reason, used: false });
-      return;
+      readExternalRow(at, fields, exceptions.externals);
+    } else {
+      readResourceRow(at, fields, exceptions.resources);
     }
-    if (fields.length !== 2) die(`${at}: a row is resource|reason or external|<url prefix>|reason`);
-    const [resource, reason] = fields;
-    if (!resource.startsWith('/')) die(`${at}: the resource must be a path starting with /`);
-    if (reason === '') die(`${at}: ${resource} has no reason; an exception names its reason`);
-    resources.set(resource, { reason, used: false });
-  });
-  return { resources, externals };
+  }
+  return exceptions;
+}
+
+// One `external|<url prefix>|reason` row.
+function readExternalRow(at, fields, externals) {
+  if (fields.length !== 3) die(`${at}: an external row is external|<url prefix>|reason`);
+  const [, prefix, reason] = fields;
+  if (!/^https?:\/\/./.test(prefix)) die(`${at}: the external prefix must start with http:// or https://`);
+  if (reason === '') die(`${at}: ${prefix} has no reason; an exception names its reason`);
+  if (externals.has(prefix)) die(`${at}: ${prefix} is listed twice`);
+  externals.set(prefix, { reason, used: false });
+}
+
+// One `resource|reason` row.
+function readResourceRow(at, fields, resources) {
+  if (fields.length !== 2) die(`${at}: a row is resource|reason or external|<url prefix>|reason`);
+  const [resource, reason] = fields;
+  if (!resource.startsWith('/')) die(`${at}: the resource must be a path starting with /`);
+  if (reason === '') die(`${at}: ${resource} has no reason; an exception names its reason`);
+  resources.set(resource, { reason, used: false });
 }
 
 // The variants: `name|how to apply`, one per line; comments and blanks skipped.
 // How: scheme:light, scheme:dark or attr:<attribute>=<value>.
 function readVariants(file) {
-  if (!fs.existsSync(file)) die(`variants file not found: ${file}`);
   const variants = new Map();
-  fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-    if (line.trim() === '' || line.startsWith('#')) return;
-    const at = `${file} line ${index + 1}`;
-    const fields = line.split('|').map((field) => field.trim());
+  for (const { at, fields } of rowsOf(file, 'variants')) {
     if (fields.length !== 2) die(`${at}: a row is name|how to apply`);
     const [name, how] = fields;
     if (!/^[a-z][a-z0-9-]*$/.test(name)) die(`${at}: the variant name is lower-case letters, digits and dashes`);
     if (variants.has(name)) die(`${at}: variant ${name} is listed twice`);
-    const attribute = /^attr:([A-Za-z][A-Za-z0-9_-]*)=([A-Za-z0-9_-]+)$/.exec(how);
-    if (how === 'scheme:light' || how === 'scheme:dark') {
-      variants.set(name, { name, how, scheme: how.slice(7), attr: null });
-    } else if (attribute) {
-      variants.set(name, { name, how, scheme: 'light', attr: { name: attribute[1], value: attribute[2] } });
-    } else {
-      die(`${at}: ${name}: unknown how to apply '${how}' (scheme:light, scheme:dark or attr:<attribute>=<value>)`);
-    }
-  });
+    const look = lookOf(how);
+    if (!look) die(`${at}: ${name}: unknown how to apply '${how}' (scheme:light, scheme:dark or attr:<attribute>=<value>)`);
+    variants.set(name, { name, how, ...look });
+  }
   if (variants.size === 0) die(`${file} lists no variant: nothing to check is not clean`);
   return variants;
+}
+
+// What a variant's how to apply sets: the colour scheme emulated and the
+// attribute set on <html> (null for none); undefined for an unknown how.
+const SCHEME_LOOKS = {
+  'scheme:light': { scheme: 'light', attr: null },
+  'scheme:dark': { scheme: 'dark', attr: null },
+};
+function lookOf(how) {
+  if (Object.hasOwn(SCHEME_LOOKS, how)) return SCHEME_LOOKS[how];
+  const attribute = /^attr:([A-Za-z][A-Za-z0-9_-]*)=([A-Za-z0-9_-]+)$/.exec(how);
+  return attribute ? { scheme: 'light', attr: { name: attribute[1], value: attribute[2] } } : undefined;
 }
 
 // The baseline: `axe|<variant>|<page>|<rule>|<selector>|reason`,
@@ -406,16 +428,13 @@ function readVariants(file) {
 // rows. A selector may contain `|`; the reason may not. Every row names a
 // variant of the variants file.
 function readBaseline(file, variants) {
-  if (!fs.existsSync(file)) die(`baseline file not found: ${file}`);
   const rows = { axeRows: new Map(), clsRows: new Map(), sidewaysRows: new Map(), keyboardRows: new Map() };
   const knownVariant = (at, variant) => {
     if (!variants.has(variant)) die(`${at}: '${variant}' is not a variant of the variants file (a row starts with its variant)`);
   };
-  fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-    if (line.trim() === '' || line.startsWith('#')) return;
-    const fields = line.split('|').map((field) => field.trim());
-    readBaselineRow({ at: `${file} line ${index + 1}`, fields, knownVariant }, rows);
-  });
+  for (const { at, fields } of rowsOf(file, 'baseline')) {
+    readBaselineRow({ at, fields, knownVariant }, rows);
+  }
   return rows;
 }
 
@@ -485,11 +504,8 @@ function readClsRow({ at, fields, knownVariant }, rows) {
   rows.set(key, { variant, page, text, value: Number(text), reason, seen: false });
 }
 
-// One `sideways|<variant>|<page>|<viewport>|<what>|<px>|reason` row (v3).
-function readSidewaysRow(at, fields, knownVariant, rows) {
-  if (fields.length !== 7) die(`${at}: a row is sideways|<variant>|<page>|<viewport>|<what>|<px>|reason`);
-  const [, variant, page, viewport, what, text, reason] = fields;
-  knownVariant(at, variant);
+// A sideways row whose page, viewport, what, overflow or reason is not usable is exit 2.
+function checkSidewaysRow(at, { variant, page, viewport, what, text, reason }) {
   if (!page.startsWith('/')) die(`${at}: the page must start with /`);
   if (!SIDEWAYS_VIEWPORTS.some((known) => sizeOf(known) === viewport)) {
     die(`${at}: '${viewport}' is not a viewport the gate measures (${SIDEWAYS_VIEWPORTS.map(sizeOf).join(', ')})`);
@@ -497,6 +513,14 @@ function readSidewaysRow(at, fields, knownVariant, rows) {
   if (what === '') die(`${at}: a sideways row names what scrolls (the page, or table N)`);
   if (!/^[1-9][0-9]*$/.test(text)) die(`${at}: ${page} ${viewport} ${what}: the overflow must be a positive whole number of pixels`);
   if (reason === '') die(`${at}: ${variant} ${page} ${viewport} ${what} has no reason; a baseline row names its reason`);
+}
+
+// One `sideways|<variant>|<page>|<viewport>|<what>|<px>|reason` row (v3).
+function readSidewaysRow(at, fields, knownVariant, rows) {
+  if (fields.length !== 7) die(`${at}: a row is sideways|<variant>|<page>|<viewport>|<what>|<px>|reason`);
+  const [, variant, page, viewport, what, text, reason] = fields;
+  knownVariant(at, variant);
+  checkSidewaysRow(at, { variant, page, viewport, what, text, reason });
   const key = sidewaysKey(variant, page, viewport, what);
   if (rows.has(key)) die(`${at}: ${key} is listed twice`);
   rows.set(key, { key, text, px: Number(text), reason, seen: false });
@@ -504,28 +528,47 @@ function readSidewaysRow(at, fields, knownVariant, rows) {
 
 function serve(siteDir) {
   const base = path.resolve(siteDir);
-  const server = http.createServer((request, response) => {
-    let pathname = decodeURIComponent(new URL(request.url, 'http://x').pathname);
-    if (pathname.endsWith('/')) pathname += 'index.html';
-    const file = path.join(base, pathname);
-    const inside = file === base || file.startsWith(base + path.sep);
-    if (!inside || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-      response.writeHead(404, { 'Content-Type': 'text/plain' });
-      response.end('not found');
-      return;
-    }
-    // No charset in the header: the document has to declare its own.
-    const type = TYPES[path.extname(file)] || 'application/octet-stream';
-    response.writeHead(200, { 'Content-Type': type });
-    if (type === 'text/html' && request.headers[DELIVERY_HEADER] === DELIVERY_PIECED) {
-      deliverInPieces(fs.readFileSync(file), response);
-      return;
-    }
-    fs.createReadStream(file).pipe(response);
-  });
+  const server = http.createServer((request, response) => answer(base, request, response));
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => resolve(server));
   });
+}
+
+// The file of a request inside the site folder, or null for a path that is
+// outside it, missing or a folder.
+function fileOf(base, request) {
+  let pathname = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+  if (pathname.endsWith('/')) pathname += 'index.html';
+  const file = path.join(base, pathname);
+  const inside = file === base || file.startsWith(base + path.sep);
+  return inside && isFile(file) ? file : null;
+}
+
+// A path the server answers: one that exists and is a file, never a folder.
+function isFile(file) {
+  return fs.existsSync(file) && fs.statSync(file).isFile();
+}
+
+// Whether the request asks for the delayed delivery of an HTML page (v7).
+function asksForPieces(request, type) {
+  return type === 'text/html' && request.headers[DELIVERY_HEADER] === DELIVERY_PIECED;
+}
+
+function answer(base, request, response) {
+  const file = fileOf(base, request);
+  if (!file) {
+    response.writeHead(404, { 'Content-Type': 'text/plain' });
+    response.end('not found');
+    return;
+  }
+  // No charset in the header: the document has to declare its own.
+  const type = TYPES[path.extname(file)] || 'application/octet-stream';
+  response.writeHead(200, { 'Content-Type': type });
+  if (asksForPieces(request, type)) {
+    deliverInPieces(fs.readFileSync(file), response);
+    return;
+  }
+  fs.createReadStream(file).pipe(response);
 }
 
 // The delayed delivery (v7): the body in DELIVERY_PIECES pieces of the same
@@ -675,12 +718,22 @@ function isStopSummary(element) {
 
 // Tab can reach the element (in the page).
 function isTabReachable(element) {
-  return isTabShown(element) && isTabEnabled(element) && !hasNegativeTabindex(element) && !isInClosedDetails(element) && isStopSummary(element);
+  return isTabShown(element) && isTabEnabled(element) && isInTabOrder(element);
+}
+
+// Not taken out of the Tab order, not hidden in a closed details, and a stop (in the page).
+function isInTabOrder(element) {
+  return !hasNegativeTabindex(element) && !isInClosedDetails(element) && isStopSummary(element);
+}
+
+// An input of type radio that has a name (in the page).
+function isNamedRadio(element) {
+  return element.localName === 'input' && element.type === 'radio' && Boolean(element.name);
 }
 
 // The radio's group, one Tab stop (the arrow keys move inside it), or null (in the page).
 function radioGroup(element) {
-  if (element.localName !== 'input' || element.type !== 'radio' || !element.name) return null;
+  if (!isNamedRadio(element)) return null;
   return `${element.form ? [...document.forms].indexOf(element.form) : -1}:${element.name}`;
 }
 
@@ -726,7 +779,7 @@ function keyboardSetup() {
 function keyboardStop() {
   const state = window.__keyboardGate;
   const element = document.activeElement;
-  if (!element || element === document.body || element === document.documentElement) return { left: true };
+  if ([null, document.body, document.documentElement].includes(element)) return { left: true };
   let index = state.seen.indexOf(element);
   if (index < 0) {
     index = state.seen.push(element) - 1;
@@ -753,7 +806,7 @@ function keyboardEnd() {
 
 const KEYBOARD_PAGE_FUNCTIONS = [
   keyboardBorderSide, keyboardOutline, keyboardBox, keyboardStyle, selectorClasses, selectorPosition, selectorOf,
-  isTabShown, isTabEnabled, hasNegativeTabindex, isInClosedDetails, isStopSummary, isTabReachable, radioGroup,
+  isTabShown, isTabEnabled, hasNegativeTabindex, isInClosedDetails, isStopSummary, isTabReachable, isInTabOrder, isNamedRadio, radioGroup,
   holdsInnerStops, keyboardCandidates, keyboardSetup, keyboardStop, keyboardEnd,
 ];
 
@@ -781,7 +834,7 @@ function walkEnd(stops, stop) {
 
 // Whether focus stayed on the element of the stop before, as it does while Tab
 // goes through the browser's own controls inside it (v25).
-const staysInside = (stops, stop) => !stop.left && stop.inner && stops[stops.length - 1] === stop.index;
+const staysInside = (stops, stop) => stop.inner === true && stops[stops.length - 1] === stop.index;
 
 // The keyboard rows whose finding is gone, as findings (v24).
 function staleKeyboardFindings(baseline) {
@@ -828,15 +881,15 @@ async function orTimeout(work, ms, timedOut) {
 }
 
 class PageCheck {
-  constructor(page, origin, variant, pagePath, exceptions, baseline) {
+  constructor(page, run, variant, pagePath) {
     this.page = page;
-    this.origin = origin;
+    this.origin = run.origin;
     this.variant = variant.name;
     this.pagePath = pagePath;
     this.label = `${variant.name} ${pagePath}`;
-    this.exceptions = exceptions.resources;
-    this.externals = exceptions.externals;
-    this.baseline = baseline;
+    this.exceptions = run.exceptions.resources;
+    this.externals = run.exceptions.externals;
+    this.baseline = run.baseline;
     this.findings = [];
     this.warnings = [];
     this.baselinedAxe = 0;
@@ -875,7 +928,11 @@ class PageCheck {
   }
 
   find(text) {
-    const line = `FAIL: ${this.label}: ${text}`;
+    this.addFinding(`FAIL: ${this.label}: ${text}`);
+  }
+
+  // A finding line, once.
+  addFinding(line) {
     if (!this.findings.includes(line)) this.findings.push(line);
   }
 
@@ -901,60 +958,83 @@ class PageCheck {
 
   listen() {
     const { page } = this;
-    page.on('response', (response) => {
-      if (response.status() < 400) return;
-      if (this.exception(response.url())) {
-        this.exceptedUrls.add(response.url());
-        return;
-      }
-      this.find(`request ${this.resourceOf(response.url())} -> ${response.status()}`);
-    });
-    page.on('requestfailed', (request) => {
-      if (this.blocked.has(request.url())) return;
-      if (this.exception(request.url())) return;
-      const reason = request.failure()?.errorText ?? 'unknown';
-      this.find(`request ${this.resourceOf(request.url())} failed: ${reason}`);
-    });
-    page.on('console', (message) => {
-      if (message.type() !== 'error') return;
-      const where = message.location().url ?? '';
-      if (this.exception(where) || this.blocked.has(where)) return;
-      this.find(`console error: ${message.text()}`);
-    });
+    page.on('response', (response) => this.judgeResponse(response));
+    page.on('requestfailed', (request) => this.judgeFailedRequest(request));
+    page.on('console', (message) => this.judgeConsole(message));
     page.on('pageerror', (error) => this.find(`page error: ${error.message}`));
-    page.on('request', (request) => {
-      const url = request.url();
-      if (url.startsWith(this.origin) || url.startsWith('data:') || url.startsWith('about:')) {
-        request.continue(this.delivery(request));
-        return;
-      }
-      this.blocked.add(url);
-      const external = this.externalRow(url);
-      if (external) {
-        if (this.warn(`external blocked: ${this.label}: ${url} (${external.reason})`)) this.externalBlocked += 1;
-      } else {
-        this.find(`request ${url} leaves loopback`);
-      }
-      request.abort('blockedbyclient');
-    });
+    page.on('request', (request) => this.route(request));
     page.on('error', (error) => this.rendererEnded(error));
   }
 
-  // The page's renderer ended (v23): puppeteer says so only through the page's
-  // 'error' event, and a call pending on the page would wait for its protocol
-  // timeout (180 s). The page is closed at once, so those calls fail now, and
-  // the reason is kept for the finding.
+  // The page's renderer ended (v23); puppeteer says so only through
+  // the page's 'error' event, and a call pending on the page would wait for its
+  // protocol timeout (180 s). The page is closed at once, so those calls fail
+  // now, and the reason is kept for the finding.
   rendererEnded(error) {
     if (this.crash) return;
     this.crash = `its renderer ended during the check (${error.message})`;
     this.closing = this.page.close().catch(() => {});
   }
 
+  // A response with an error status: excepted (counted once per URL) or a finding.
+  judgeResponse(response) {
+    if (response.status() < 400) return;
+    if (this.exception(response.url())) {
+      this.exceptedUrls.add(response.url());
+      return;
+    }
+    this.find(`request ${this.resourceOf(response.url())} -> ${response.status()}`);
+  }
+
+  // A request that failed, unless the gate blocked it itself or it is excepted.
+  judgeFailedRequest(request) {
+    if (this.blocked.has(request.url())) return;
+    if (this.exception(request.url())) return;
+    const reason = request.failure()?.errorText ?? 'unknown';
+    this.find(`request ${this.resourceOf(request.url())} failed: ${reason}`);
+  }
+
+  // A console error, unless it comes from an excepted or a blocked resource.
+  judgeConsole(message) {
+    if (message.type() !== 'error') return;
+    const where = message.location().url ?? '';
+    if (this.exception(where) || this.blocked.has(where)) return;
+    this.find(`console error: ${message.text()}`);
+  }
+
+  // A request on loopback goes on; any other is blocked: a WARN when an
+  // external row lists it, else a finding.
+  route(request) {
+    const url = request.url();
+    if (this.staysLocal(url)) {
+      request.continue(this.delivery(request));
+      return;
+    }
+    this.blocked.add(url);
+    const external = this.externalRow(url);
+    if (external) {
+      if (this.warn(`external blocked: ${this.label}: ${url} (${external.reason})`)) this.externalBlocked += 1;
+    } else {
+      this.find(`request ${url} leaves loopback`);
+    }
+    request.abort('blockedbyclient');
+  }
+
+  // The site itself, or a URL that needs no network.
+  staysLocal(url) {
+    return [this.origin, 'data:', 'about:'].some((prefix) => url.startsWith(prefix));
+  }
+
   // The overrides of a request to the site: on the delayed-delivery load, the
   // page's own navigation asks for the pieces; anything else goes unchanged.
   delivery(request) {
-    if (!this.pieced || !request.isNavigationRequest() || request.frame() !== this.page.mainFrame()) return undefined;
+    if (!this.pieced || !this.isPageNavigation(request)) return undefined;
     return { headers: { ...request.headers(), [DELIVERY_HEADER]: DELIVERY_PIECED } };
+  }
+
+  // The navigation of the page itself, not of a frame inside it.
+  isPageNavigation(request) {
+    return request.isNavigationRequest() && request.frame() === this.page.mainFrame();
   }
 
   async checkDocument() {
@@ -1175,10 +1255,15 @@ function attributeScript(attr) {
 // connection. The pipe alone is not enough: a helper of the group that still
 // holds it keeps it open after the browser process died, and a pending page
 // operation then waits for its timeout instead of failing (site issue 59).
+// True once a process has ended, by an exit code or by a signal.
+function hasEnded(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 function chromeGone(browser) {
   const gone = new Promise((resolve, reject) => {
     const child = browser.process();
-    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+    if (child && hasEnded(child)) {
       reject(new Error(`Chrome ended during the run (exit ${child.exitCode}, signal ${child.signalCode})`));
       return;
     }
@@ -1252,7 +1337,7 @@ class ChromeDiedInLaunch extends Error {
 function diedDuringLaunch(spawn) {
   const death = spawn.spawned.then((child) => new Promise((resolve, reject) => {
     const died = (code, signal) => reject(new ChromeDiedInLaunch(`Chrome died during the launch (PID ${child.pid}, ${code === null ? `signal ${signal}` : `exit ${code}`})`, spawn.lastLines));
-    if (child.exitCode !== null || child.signalCode !== null) {
+    if (hasEnded(child)) {
       died(child.exitCode, child.signalCode);
       return;
     }
@@ -1274,16 +1359,22 @@ function launchOrDeath(launching, death) {
   death.catch(() => { deathFirst = true; });
   const failed = launching.catch(async (error) => {
     if (deathFirst || !live.chrome) throw error;
-    try {
-      await orTimeout(death, LAUNCH_EXIT_SETTLE_MS);
-    } catch (died) {
-      died.launchError = error;
-      throw died;
-    }
-    throw error;
+    await rethrowAsDeath(error, death);
   });
   failed.catch(() => {}); // a death that won the race may make this reject later
   return Promise.race([failed, death]);
+}
+
+// The launch's own error, unless Chrome's process is seen ending within
+// LAUNCH_EXIT_SETTLE_MS: then its death, with the launch's error kept beside it (v19).
+async function rethrowAsDeath(error, death) {
+  try {
+    await orTimeout(death, LAUNCH_EXIT_SETTLE_MS);
+  } catch (died) {
+    died.launchError = error;
+    throw died;
+  }
+  throw error;
 }
 
 // A check that loses the race to a dead Chrome may still reject later.
@@ -1292,8 +1383,8 @@ function unlessGone(work, gone) {
   return Promise.race([work, gone]);
 }
 
-async function checkPage(browser, origin, variant, pagePath, exceptions, baseline) {
-  const page = await browser.newPage();
+async function checkPage(run, variant, pagePath) {
+  const page = await run.browser.newPage();
   await page.setViewport(VIEWPORT);
   // Fixed conditions: the machine's own colour scheme must not decide the result.
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: variant.scheme }]);
@@ -1301,10 +1392,10 @@ async function checkPage(browser, origin, variant, pagePath, exceptions, baselin
   await page.setCacheEnabled(false);
   await page.setRequestInterception(true);
   await page.evaluateOnNewDocument(OBSERVE_SHIFTS);
-  const check = new PageCheck(page, origin, variant, pagePath, exceptions, baseline);
+  const check = new PageCheck(page, run, variant, pagePath);
   check.listen();
   try {
-    await page.goto(origin + pagePath, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
+    await page.goto(run.origin + pagePath, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     // The CLS interval starts at the load (forsgren#377), before the document
     // and axe checks, whose duration is the machine's: read after them, a slow
     // machine saw shifts a fast one had not yet had.
@@ -1405,6 +1496,10 @@ function cloneParent() {
 function cloneNames(parent) {
   try { return fs.readdirSync(parent).filter((name) => CLONE_NAME.test(name)); } catch { return []; }
 }
+// The clone folders that are not in the baseline listing: made since it.
+function newCloneNames(baseline) {
+  return cloneNames(baseline.parent).filter((name) => !baseline.names.has(name));
+}
 // Called just before the launch; null off macOS (no such folder, nothing to do).
 function cloneBaseline() {
   const parent = cloneParent();
@@ -1434,7 +1529,7 @@ function otherChromeStarts(sinceMs, pid) {
 }
 // { folder, inode, born } for this Chrome's folder, { none: true } when the launch made no folder (v21), or { reason } for why it is left.
 function identifyClone(baseline, pid) {
-  const fresh = cloneNames(baseline.parent).filter((name) => !baseline.names.has(name));
+  const fresh = newCloneNames(baseline);
   if (fresh.length === 0) return { none: true };
   if (fresh.length !== 1) return { reason: `${fresh.length} new clone folders appeared during the launch (a Chrome of another process makes one too)` };
   const folder = path.join(baseline.parent, fresh[0]);
@@ -1476,70 +1571,105 @@ function cloneOf(browser) {
 // for a pipe another process still holds. Once the spawn is seen, release()
 // does not wait (v22): it ends Chrome's group at once.
 async function launched() {
-  if (!live.launching) return null;
+  if (!live.launching || live.chrome?.pid) return null;
   const launch = live.launching.catch(() => null);
   const ended = live.launchDeath ? Promise.race([launch, live.launchDeath.catch(() => null)]) : launch;
   return orTimeout(ended, 30000, null);
 }
 
+// Closes Chrome and removes what the run made, once, whoever calls first: Chrome
+// and its process group ended, the server closed, the profile folder removed,
+// then this Chrome's code-sign clone folder. A failed removal rejects.
 function release() {
   releasing ||= (async () => {
     const { server, profile } = live;
-    // A launch still on when Chrome's process is known (a signal during the
-    // launch, v22) is not waited for: a launch that did not finish kept the
-    // run alive up to 30 s after the signal. Chrome's group is ended below.
-    const browser = live.browser || (live.chrome?.pid ? null : await launched());
+    const browser = live.browser || await launched();
     const clone = cloneOf(browser);
-    if (browser) {
-      const child = browser.process();
-      // A browser that has ended, or whose connection is gone (puppeteer reports
-      // that before the process 'exit'), has nothing to close: close() on it
-      // only waits for its timeout, longer on a loaded machine.
-      const ended = !browser.connected || (child && (child.exitCode !== null || child.signalCode !== null));
-      if (!ended) {
-        await orTimeout(browser.close().catch(() => {}), CLOSE_TIMEOUT_MS);
-      }
-      if (child && child.pid) await endChromeGroup(child.pid);
-    } else if (live.chrome?.pid) {
-      // No browser: Chrome died or hung during the launch. Its group is ended
-      // all the same (v17), so a helper that holds its pipe or writes into the
-      // profile goes with it.
-      await endChromeGroup(live.chrome.pid);
-    }
+    await endChrome(browser);
     if (server) server.close();
     // No Chrome process of the group is left, so nothing writes into the profile
     // any more; the retries cover only a slow file system.
     const failures = [];
     const attempt = async (folder, what) => { try { await removeFolder(folder, what); } catch (error) { failures.push(error.message); } };
     if (profile) await attempt(profile, 'profile folder');
-    // Only the folder identified for this Chrome, and only now that it is gone.
-    // Every folder that is kept is named with its reason (site issue 63).
-    let said = false;
-    const left = (reason) => { said = true; console.error(`browser gate: the code-sign clone folder of this Chrome is left for the nightly cleanup (estate issue 617): ${reason}`); };
-    if (clone.folder) {
-      const now = fs.statSync(clone.folder, { throwIfNoEntry: false });
-      if (!now) { /* Chrome removed it itself: nothing is kept */ } else if (now.ino !== clone.inode || now.birthtimeMs !== clone.born) {
-        left(`${clone.folder} was replaced by another folder after the launch`);
-      } else if (await profileChromeEnded(profile)) {
-        await attempt(clone.folder, 'Chrome code-sign clone folder');
-      } else {
-        left(`a process with ${profile} still runs ${REMOVE_TIMEOUT_MS / 1000} s after Chrome was ended; ${clone.folder} kept`);
-      }
-    } else if (clone.none) {
-      console.error('browser gate: this Chrome made no code-sign clone (nothing to remove)');
-    } else if (clone.reason) {
-      left(clone.reason);
-    }
-    // A new folder that is still there and is not the one removed is kept too:
-    // the folder identified at the launch may have been another Chrome's, with
-    // this one's made later.
-    if (live.cloneBaseline && !said) {
-      const remaining = cloneNames(live.cloneBaseline.parent).filter((name) => !live.cloneBaseline.names.has(name));
-      if (remaining.length > 0) left(`${remaining.length} new clone folder(s) remain in ${live.cloneBaseline.parent} (${remaining.join(', ')}), not the one identified at the launch`);
-    }
+    const kept = await releaseClone(clone, profile, attempt);
+    if (!kept) reportNewClonesLeft();
     if (failures.length > 0) throw new Error(failures.join('; '));
   })();
   return releasing;
+}
+
+// Ends this run's Chrome: closes a browser that still runs, then kills its
+// whole process group.
+async function endChrome(browser) {
+  if (!browser) {
+    // No browser: Chrome died or hung during the launch. Its group is ended
+    // all the same (v17), so a helper that holds its pipe or writes into the
+    // profile goes with it.
+    if (live.chrome?.pid) await endChromeGroup(live.chrome.pid);
+    return;
+  }
+  const child = browser.process();
+  if (!hasNothingToClose(browser, child)) {
+    await orTimeout(browser.close().catch(() => {}), CLOSE_TIMEOUT_MS);
+  }
+  if (child?.pid) await endChromeGroup(child.pid);
+}
+
+// A browser that has ended, or whose connection is gone (puppeteer reports
+// that before the process 'exit'), has nothing to close: close() on it
+// only waits for its timeout, longer on a loaded machine.
+function hasNothingToClose(browser, child) {
+  return !browser.connected || Boolean(child && hasEnded(child));
+}
+
+// Every folder that is kept is named with its reason (site issue 63).
+function leftForCleanup(reason) {
+  console.error(`browser gate: the code-sign clone folder of this Chrome is left for the nightly cleanup (estate issue 617): ${reason}`);
+}
+
+// Only the folder identified for this Chrome, and only now that it is gone.
+// True when a folder was kept (and said so).
+async function releaseClone(clone, profile, attempt) {
+  if (clone.folder) return releaseCloneFolder(clone, profile, attempt);
+  if (clone.none) {
+    console.error('browser gate: this Chrome made no code-sign clone (nothing to remove)');
+    return false;
+  }
+  if (!clone.reason) return false;
+  leftForCleanup(clone.reason);
+  return true;
+}
+
+// The identified folder is removed when it is still the same folder and no
+// process of this Chrome's profile runs any more; else it is kept. True when kept.
+async function releaseCloneFolder(clone, profile, attempt) {
+  const now = fs.statSync(clone.folder, { throwIfNoEntry: false });
+  if (!now) return false; // Chrome removed it itself: nothing is kept
+  if (!isSameFolder(now, clone)) {
+    leftForCleanup(`${clone.folder} was replaced by another folder after the launch`);
+    return true;
+  }
+  if (await profileChromeEnded(profile)) {
+    await attempt(clone.folder, 'Chrome code-sign clone folder');
+    return false;
+  }
+  leftForCleanup(`a process with ${profile} still runs ${REMOVE_TIMEOUT_MS / 1000} s after Chrome was ended; ${clone.folder} kept`);
+  return true;
+}
+
+// Same inode and same birth time: ext4 hands a freed inode out again (v19).
+function isSameFolder(stat, clone) {
+  return stat.ino === clone.inode && stat.birthtimeMs === clone.born;
+}
+
+// A new folder that is still there and is not the one removed is kept too:
+// the folder identified at the launch may have been another Chrome's, with
+// this one's made later.
+function reportNewClonesLeft() {
+  if (!live.cloneBaseline) return;
+  const remaining = newCloneNames(live.cloneBaseline);
+  if (remaining.length > 0) leftForCleanup(`${remaining.length} new clone folder(s) remain in ${live.cloneBaseline.parent} (${remaining.join(', ')}), not the one identified at the launch`);
 }
 
 // A signal ends the run like an error would: close, remove, exit 128 + number.
@@ -1572,81 +1702,90 @@ for (const kind of ['uncaughtException', 'unhandledRejection']) {
 }
 
 async function main() {
-  const [siteDir, manifestFile, exceptionsFile, baselineFile, variantsFile] = process.argv.slice(2);
-  if (!siteDir || !manifestFile || !exceptionsFile || !baselineFile || !variantsFile) die('usage: browser_gate.mjs <site-dir> <manifest.json> <exceptions.txt> <baseline.txt> <variants.txt>');
+  const inputs = readInputs(process.argv.slice(2));
+  const server = await serve(inputs.siteDir);
+  live.server = server;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  let result;
+  try {
+    const browser = await launchChrome(inputs.executablePath);
+    result = await checkEveryPage({ browser, origin, exceptions: inputs.exceptions, baseline: inputs.baseline }, inputs);
+  } finally {
+    await release();
+  }
+  report(result, inputs);
+}
+
+// The arguments and every file they name, read and checked before Chrome starts
+// (a refused input is exit 2): the pages, exceptions, variants, baseline and Chrome.
+function readInputs(args) {
+  const [siteDir, manifestFile, exceptionsFile, baselineFile, variantsFile] = args;
+  if (args.length < 5 || args.slice(0, 5).includes('')) die('usage: browser_gate.mjs <site-dir> <manifest.json> <exceptions.txt> <baseline.txt> <variants.txt>');
   if (!fs.statSync(siteDir, { throwIfNoEntry: false })?.isDirectory()) die(`site dir not found: ${siteDir}`);
   const pages = readPages(manifestFile);
   const exceptions = readExceptions(exceptionsFile);
   const variants = readVariants(variantsFile);
   const baseline = readBaseline(baselineFile, variants);
-  const executablePath = chromePath();
+  return { siteDir, pages, exceptions, variants, baseline, executablePath: chromePath() };
+}
 
-  const server = await serve(siteDir);
-  live.server = server;
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const checks = [];
-  let version;
+// Chrome launched on a fresh profile, watched from its spawn on; resolves to
+// the browser, or rejects when Chrome died during the launch (v17).
+async function launchChrome(executablePath) {
+  live.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-gate-'));
+  live.cloneBaseline = cloneBaseline();
+  const spawn = watchSpawn(executablePath);
+  spawn.spawned.then((child) => { live.chrome = child; });
+  live.launchDeath = diedDuringLaunch(spawn);
+  live.launching = puppeteer.launch({
+    executablePath,
+    headless: true,
+    userDataDir: live.profile,
+    args: CHROME_ARGS,
+    env: { PATH: '/usr/bin:/bin', HOME: live.profile, TMPDIR: live.profile, LANG: 'C' },
+    // The signals are handled below, once, with the profile; the pipe makes
+    // Chrome end by itself when this process dies without a chance to close it.
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+    pipe: true,
+    // The initial page is not waited for: puppeteer waits 30 s for it even
+    // when Chrome has died meanwhile. The pages are opened with newPage, and
+    // the watch below is attached as soon as the launch resolves (v6).
+    waitForInitialPage: false,
+  });
+  live.launching.catch(() => {}); // a launch left behind by a dead Chrome may reject later
+  // A Chrome that dies during the launch ends it at once (v17), whoever holds
+  // its pipe: the launch alone would wait for that pipe to close.
   try {
-    live.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-gate-'));
-    live.cloneBaseline = cloneBaseline();
-    const spawn = watchSpawn(executablePath);
-    spawn.spawned.then((child) => { live.chrome = child; });
-    live.launchDeath = diedDuringLaunch(spawn);
-    live.launching = puppeteer.launch({
-      executablePath,
-      headless: true,
-      userDataDir: live.profile,
-      args: CHROME_ARGS,
-      env: { PATH: '/usr/bin:/bin', HOME: live.profile, TMPDIR: live.profile, LANG: 'C' },
-      // The signals are handled below, once, with the profile; the pipe makes
-      // Chrome end by itself when this process dies without a chance to close it.
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-      pipe: true,
-      // The initial page is not waited for: puppeteer waits 30 s for it even
-      // when Chrome has died meanwhile. The pages are opened with newPage, and
-      // the watch below is attached as soon as the launch resolves (v6).
-      waitForInitialPage: false,
-    });
-    live.launching.catch(() => {}); // a launch left behind by a dead Chrome may reject later
-    // A Chrome that dies during the launch ends it at once (v17), whoever holds
-    // its pipe: the launch alone would wait for that pipe to close.
-    try {
-      live.browser = await launchOrDeath(live.launching, live.launchDeath);
-    } finally {
-      spawn.restore();
-    }
-    // Test seam (site issue 61): the self-test slows only the gate through a
-    // module it names here. Unset, as in every real run, nothing happens.
-    if (process.env.FORSGREN_GATE_BROWSER_HOOK) require(process.env.FORSGREN_GATE_BROWSER_HOOK)(live.browser);
-    await cloneOf(live.browser);
-    const gone = chromeGone(live.browser);
-    version = await unlessGone(live.browser.version(), gone);
-    for (const variant of variants.values()) {
-      for (const pagePath of pages) checks.push(await unlessGone(checkPage(live.browser, origin, variant, pagePath, exceptions, baseline), gone));
-    }
+    live.browser = await launchOrDeath(live.launching, live.launchDeath);
   } finally {
-    await release();
+    spawn.restore();
   }
+  // Test seam (site issue 61): the self-test slows only the gate through a
+  // module it names here. Unset, as in every real run, nothing happens.
+  if (process.env.FORSGREN_GATE_BROWSER_HOOK) require(process.env.FORSGREN_GATE_BROWSER_HOOK)(live.browser);
+  await cloneOf(live.browser);
+  return live.browser;
+}
 
+// Every page in every variant, one at a time; a Chrome that is gone ends the
+// run at once. Resolves to the checks and the browser's version.
+async function checkEveryPage(run, { pages, variants }) {
+  const gone = chromeGone(run.browser);
+  const version = await unlessGone(run.browser.version(), gone);
+  const checks = [];
+  for (const variant of variants.values()) {
+    for (const pagePath of pages) checks.push(await unlessGone(checkPage(run, variant, pagePath), gone));
+  }
+  return { checks, version };
+}
+
+// The findings of every page and every row that matched nothing, exit 1; or
+// the warnings and the OK line.
+function report({ checks, version }, { pages, variants, exceptions, baseline }) {
   const findings = checks.flatMap((check) => check.findings);
-  for (const [resource, row] of exceptions.resources) {
-    if (!row.used) findings.push(`FAIL: exception ${resource} matched nothing (${row.reason}); remove it`);
-  }
-  for (const [prefix, row] of exceptions.externals) {
-    if (!row.used) findings.push(`FAIL: stale external exception: ${prefix} was requested by no page (${row.reason}); remove it`);
-  }
-  for (const row of baseline.axeRows.values()) {
-    if (!row.seen) findings.push(`FAIL: stale baseline row: ${row.key} is no longer found; remove it`);
-  }
-  for (const row of baseline.clsRows.values()) {
-    if (!row.seen) findings.push(`FAIL: stale baseline row: cls|${row.variant}|${row.page}|${row.text} was not measured; remove it`);
-  }
-  for (const row of baseline.sidewaysRows.values()) {
-    if (!row.seen) findings.push(`FAIL: stale baseline row: ${row.key}|${row.text} no longer scrolls sideways; remove it`);
-  }
-  findings.push(...staleKeyboardFindings(baseline));
+  findings.push(...staleExceptions(exceptions), ...staleBaselineRows(baseline));
   const warnings = checks.flatMap((check) => check.warnings);
   if (warnings.length > 0) console.log(warnings.join('\n'));
   if (findings.length > 0) {
@@ -1665,6 +1804,27 @@ async function main() {
     `Tab walk: ${sum('keyboardStops')} stops, no new keyboard finding (${sum('baselinedKeyboard')} baselined) ` +
     `(viewport ${VIEWPORT.width}x${VIEWPORT.height}, ${version}, interval ${CLS_INTERVAL_MS} ms)`,
   );
+}
+
+// Exception rows that matched nothing: every row must match something.
+function staleExceptions(exceptions) {
+  const unused = (rows) => [...rows].filter(([, row]) => !row.used);
+  return [
+    ...unused(exceptions.resources).map(([resource, row]) => `FAIL: exception ${resource} matched nothing (${row.reason}); remove it`),
+    ...unused(exceptions.externals).map(([prefix, row]) => `FAIL: stale external exception: ${prefix} was requested by no page (${row.reason}); remove it`),
+  ];
+}
+
+// Baseline rows whose finding is gone: the baseline only shrinks. Each kind of
+// row names itself and says what is no longer there.
+function staleBaselineRows(baseline) {
+  const unseen = (rows, gone) => [...rows.values()].filter((row) => !row.seen).map((row) => `FAIL: stale baseline row: ${gone(row)}; remove it`);
+  return [
+    ...unseen(baseline.axeRows, (row) => `${row.key} is no longer found`),
+    ...unseen(baseline.clsRows, (row) => `cls|${row.variant}|${row.page}|${row.text} was not measured`),
+    ...unseen(baseline.sidewaysRows, (row) => `${row.key}|${row.text} no longer scrolls sideways`),
+    ...staleKeyboardFindings(baseline),
+  ];
 }
 
 // What a Chrome that died during the launch wrote last on stderr (v18), and the
