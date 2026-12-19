@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_gate_browser v41
+# canon: test_gate_browser v42
+# v42 (browser_gate v27, Code Health, no behaviour change): no case changes; the mutation proofs C (the page's response event), Kd (the stale check of the keyboard rows) and Cr (the page's error event) name the engine's new lines, the page's events now being registered from one table and the keyboard rows listed by the same function as the other kinds; every other proof and case is as in v41
 # v41 (browser_gate v26, Code Health, no behaviour change): no case changes; the mutation proofs E (the stale check of the baseline rows, now the filter of the one function that lists the unseen rows of the axe, cls and sideways kinds) and O (the sideways line of that list) name the engine's new lines; the proofs Kd and Ke and every case are as in v40
 # v40 (browser_gate v25, no site finding changes; the cases and the proof follow the same fix of a site's engine): the browser's own controls inside one element: case 69, an audio, a video and a date input walked through (green, 5 stops); case 70, a script that keeps focus on a video with controls, and case 71, a script that sends focus back to it, are still a keyboard trap (red, `focus cycles through 1 element(s)`) after 50 more presses; proof Ke (no presses allowed inside an element) turns case 69 red; proof Kd names the stale check of the keyboard rows by its new function; the v24 trap cases 63 and 64 and proofs Kb and Kc are unchanged
 # v39 (forsgren#747, the cases and proofs of browser_gate v24): cases 60 to 60c, a page that overflows at 640x800 and 320x568 (200 and 400 percent zoom) and not at 1280x800 is red naming each width, and green with a row for each; cases 61 to 65, the Tab walk: a clean page with a link, a button and an input (green, 3 stops), a link with `outline: none` and no other focus style (red, `focus shows no visible change`, no page text in the output), links whose focus shows a background, a shadow or an underline instead (green), an element Tab never reaches (red), a keyboard trap (red), and the elements the walk leaves out (closed details, display:none, disabled, tabindex -1, inert, the other radios of a group: green); cases 66 to 68d, the `keyboard|<variant>|<page>|<selector>|reason` baseline row (equal: a WARN, counted; gone: red stale; a row without a reason, listed twice, naming no variant or malformed: exit 2); proofs Kz (the zoom widths removed), Ka (the focus comparison always saying changed), Kb (the unreached check removed), Kc (the trap judgement removed) and Kd (the keyboard stale check removed); the sideways cases 45, N and O carry the row of the new 320x568 width, and the OK line names four widths and the Tab walk
@@ -2478,7 +2479,7 @@ mutant_b() {
 # C: a 404 read only from network-failure events -> case 7 no longer says 404.
 stage c notfound
 mutant_c() {
-  if mutant_engine "s/page.on('response'/page.on('response-ignored'/"; then
+  if mutant_engine "s/response: 'judgeResponse'/'response-ignored': 'judgeResponse'/"; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_c"
     if grep -qF -- "request /missing.png -> 404" <<< "$OUT"; then
       fail "mutation proof C: the 404 was still named without the response status. Output: ${OUT}"
@@ -2699,7 +2700,7 @@ mutant_kc() {
 printf 'keyboard|light|/|a#solo|%s\nkeyboard|light|/|a#gone|%s\n' "$REASON" "$REASON" > "${TMP}/kbnoring/baseline.txt"
 stage kd kbnoring
 mutant_kd() {
-  if mutant_engine "s/^    .filter((row) => !row.seen)\$/    .filter(() => false)/"; then
+  if mutant_engine "s/^    \.\.\.unseen(baseline\.keyboardRows, .*/    \/\/ removed/"; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kd"
     want_green "mutation proof Kd: without the keyboard stale check case 67 turns green" "OK:"
   fi
@@ -2791,7 +2792,7 @@ mutant_w() {
 # the crash; crash_run ends it there, so the proof never waits the 180 s.
 stage cr crashing
 mutant_cr() {
-  if mutant_engine "s/page.on('error', /page.on('error-never', /"; then
+  if mutant_engine "s/error: 'rendererEnded'/'error-never': 'rendererEnded'/"; then
     crash_run "${TMP}/fx_cr" env FORSGREN_NODE_ROOT="$REPO_ROOT" node "$MUTANT_ENGINE"
     if [[ "$CRASH_WHY" == "the gate was still running ${CRASH_BOUND} s after its page's renderer was crashed" ]]; then
       echo "  ok: mutation proof Cr: without the listener for the page's 'error' event case 59 is still running ${CRASH_BOUND} s after the crash"

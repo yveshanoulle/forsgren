@@ -1,4 +1,5 @@
-// canon: browser_gate v26
+// canon: browser_gate v27
+// v27 (Code Health, no behaviour change): the number of functions in the engine is brought down (about 164 to 137 by a plain count of function lines) without bringing back any smell the v24 to v26 split removed: tiny one-use helpers are written where they are used (the CLS number test, the file test, the pieces test, the finding line, the loopback test, the page navigation test, the folder identity test, the nothing-to-close test, the widths text, the keyboard box, outline, class list, tab shown and named radio tests of the page side, the summary stop test, the stale keyboard rows, the launch death rethrow), a page's events are registered from one table, the baseline row kinds are read through one table (ROW_READERS), the signal and uncaught-error exits share exitAfterRelease, and the empty function is one noop. Every function keeps a cyclomatic complexity of 8 or less, at most 4 parameters and no complex conditional. The mutation proofs C, Kd and Cr of Scripts/test_gate_browser.sh name the new lines.
 // v26 (Code Health, no behaviour change): the engine is split into small named steps with the same findings, messages, baseline format and exit statuses as v25: every function has a cyclomatic complexity of 9 or less (most 5 or less), at most 4 parameters, no complex conditional and no function over about 60 lines; the main run reads its inputs (readInputs), launches Chrome (launchChrome), checks every page (checkEveryPage) and reports (report); the release is endChrome, releaseClone and reportNewClonesLeft; the closed-format files are read through rowsOf; the page's events are judged one function each (judgeResponse, judgeFailedRequest, judgeConsole, route); a PageCheck is given the run (browser, origin, exceptions, baseline) instead of six arguments; the server's answer is split (fileOf, answer); the in-page keyboard functions are smaller (isInTabOrder, isNamedRadio). The mutation proofs E and O of Scripts/test_gate_browser.sh name the stale check by its new lines.
 // v25 (the Tab walk, no new check): (1) a video or audio with `controls` and a date, time, datetime-local, month or week input take several Tab stops inside one element, so document.activeElement stays the same element for 2 or more presses; v24 read that as `keyboard trap, focus cycles through 1 element(s)`, a false positive on every such page. The walk now keeps pressing Tab while focus stays on one of them, up to 50 more presses (INNER_STOPS_MAX; the cap counts stops, as in v24, so these presses do not count against it) until focus changes: focus that still has not left is the trap it was, named as before; fewer presses are no finding and the walk goes on with the element after it. A plain link, or an element that is not one of these, that keeps focus is a trap exactly as in v24. (2) Code health only, same behaviour and same output: the v24 code is split into small functions (the keyboard baseline row is read by the same function as the axe row, the page-side functions are sent together by inPage, the judgements stay pure).
 // v24 (forsgren#747, AnySurfer's zoom and keyboard self-tests; the issue's title says v22, the canon was already v23): (1) the sideways check also runs at 640x800 and 320x568, a 1280 px window at 200 percent and at 400 percent zoom; the judgement is the same (scrollWidth above clientWidth), a baseline `sideways` row may now name those two viewports, and the OK line names the four widths; the CLS stays at 1280x800. (2) A new per-page check, the Tab walk: Tab is pressed (a real key press, so :focus-visible matches) up to 2 x the interactive elements + 10 times, each stop is recorded, and the findings are `FAIL: keyboard <variant> <page>: <selector>: focus shows no visible change`, `... not reachable with Tab` and `... keyboard trap, ...`; the baseline has a new row kind, `keyboard|<variant>|<page>|<selector>|reason`, judged as an `axe` row (new red, a baselined finding that is gone red as stale). Every other row kind, the other findings and the exit statuses are unchanged. Cost: two more viewport changes per page and variant and one key press plus one read per Tab stop; no extra load.
@@ -214,11 +215,8 @@ const SIDEWAYS_VIEWPORTS = [
   { width: 320, height: 568, deviceScaleFactor: 1 },
 ];
 const sizeOf = (viewport) => `${viewport.width}x${viewport.height}`;
-// "a, b, c and d": the widths as the OK line says them.
-const sizesText = () => {
-  const sizes = SIDEWAYS_VIEWPORTS.map(sizeOf);
-  return `${sizes.slice(0, -1).join(', ')} and ${sizes[sizes.length - 1]}`;
-};
+// Does nothing: a rejection that is seen elsewhere, a settle that waits for nothing.
+const noop = () => {};
 // An overflow in whole pixels scrolls sideways when it is above 0.
 const scrollsSideways = (px) => px > 0;
 // The layout-shift measurement: this many cold loads, each read after this
@@ -354,10 +352,9 @@ function readPages(manifestFile) {
 function rowsOf(file, what) {
   if (!fs.existsSync(file)) die(`${what} file not found: ${file}`);
   const rows = [];
-  fs.readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-    if (line.trim() === '' || line.startsWith('#')) return;
-    rows.push({ at: `${file} line ${index + 1}`, fields: line.split('|').map((field) => field.trim()) });
-  });
+  for (const [index, line] of fs.readFileSync(file, 'utf8').split('\n').entries()) {
+    if (line.trim() !== '' && !line.startsWith('#')) rows.push({ at: `${file} line ${index + 1}`, fields: line.split('|').map((field) => field.trim()) });
+  }
   return rows;
 }
 
@@ -444,17 +441,20 @@ function readBaseline(file, variants) {
 const AXE_ROW = { kind: 'axe', extra: ['rule'], key: axeKey };
 const KEYBOARD_ROW = { kind: 'keyboard', extra: [], key: keyboardKey };
 
+// The reader of each row kind, the rows it fills and, for the rows that name a
+// selector, their shape.
+const ROW_READERS = {
+  axe: { read: readSelectorRow, rows: 'axeRows', shape: AXE_ROW },
+  cls: { read: readClsRow, rows: 'clsRows' },
+  sideways: { read: readSidewaysRow, rows: 'sidewaysRows' },
+  keyboard: { read: readSelectorRow, rows: 'keyboardRows', shape: KEYBOARD_ROW },
+};
+
 // Hands one baseline line to the reader of its kind.
 function readBaselineRow(context, rows) {
-  const { at, fields, knownVariant } = context;
-  const readers = {
-    axe: () => readSelectorRow(context, AXE_ROW, rows.axeRows),
-    cls: () => readClsRow(context, rows.clsRows),
-    sideways: () => readSidewaysRow(at, fields, knownVariant, rows.sidewaysRows),
-    keyboard: () => readSelectorRow(context, KEYBOARD_ROW, rows.keyboardRows),
-  };
-  if (!Object.hasOwn(readers, fields[0])) die(`${at}: unknown row kind (axe, cls, sideways or keyboard)`);
-  readers[fields[0]]();
+  if (!Object.hasOwn(ROW_READERS, context.fields[0])) die(`${context.at}: unknown row kind (axe, cls, sideways or keyboard)`);
+  const reader = ROW_READERS[context.fields[0]];
+  reader.read(context, rows[reader.rows], reader.shape);
 }
 
 // The pieces of a row that names a selector, or exit 2 when it has too few fields.
@@ -475,7 +475,7 @@ function checkSelectorRow(at, row) {
 }
 
 // One axe or keyboard row, read into rows.
-function readSelectorRow(context, shape, rows) {
+function readSelectorRow(context, rows, shape) {
   const row = splitSelectorRow(context, shape);
   context.knownVariant(context.at, row.variant);
   checkSelectorRow(context.at, row);
@@ -484,12 +484,10 @@ function readSelectorRow(context, shape, rows) {
   rows.set(key, { key, reason: row.reason, seen: false });
 }
 
-const isPositiveNumber = (text) => /^[0-9]+(\.[0-9]+)?([eE]-?[0-9]+)?$/.test(text) && Number(text) > 0;
-
 // A cls row whose page, value or reason is not usable is exit 2.
 function checkClsRow(at, { variant, page, text, reason }) {
   if (!page.startsWith('/')) die(`${at}: the page must start with /`);
-  if (!isPositiveNumber(text)) die(`${at}: ${page} CLS value must be a positive number`);
+  if (!(/^[0-9]+(\.[0-9]+)?([eE]-?[0-9]+)?$/.test(text) && Number(text) > 0)) die(`${at}: ${page} CLS value must be a positive number`);
   if (reason === '') die(`${at}: ${variant} ${page} CLS has no reason; a baseline row names its reason`);
 }
 
@@ -516,7 +514,7 @@ function checkSidewaysRow(at, { variant, page, viewport, what, text, reason }) {
 }
 
 // One `sideways|<variant>|<page>|<viewport>|<what>|<px>|reason` row (v3).
-function readSidewaysRow(at, fields, knownVariant, rows) {
+function readSidewaysRow({ at, fields, knownVariant }, rows) {
   if (fields.length !== 7) die(`${at}: a row is sideways|<variant>|<page>|<viewport>|<what>|<px>|reason`);
   const [, variant, page, viewport, what, text, reason] = fields;
   knownVariant(at, variant);
@@ -541,17 +539,8 @@ function fileOf(base, request) {
   if (pathname.endsWith('/')) pathname += 'index.html';
   const file = path.join(base, pathname);
   const inside = file === base || file.startsWith(base + path.sep);
-  return inside && isFile(file) ? file : null;
-}
-
-// A path the server answers: one that exists and is a file, never a folder.
-function isFile(file) {
-  return fs.existsSync(file) && fs.statSync(file).isFile();
-}
-
-// Whether the request asks for the delayed delivery of an HTML page (v7).
-function asksForPieces(request, type) {
-  return type === 'text/html' && request.headers[DELIVERY_HEADER] === DELIVERY_PIECED;
+  // A path the server answers: one that exists and is a file, never a folder.
+  return inside && fs.existsSync(file) && fs.statSync(file).isFile() ? file : null;
 }
 
 function answer(base, request, response) {
@@ -564,7 +553,8 @@ function answer(base, request, response) {
   // No charset in the header: the document has to declare its own.
   const type = TYPES[path.extname(file)] || 'application/octet-stream';
   response.writeHead(200, { 'Content-Type': type });
-  if (asksForPieces(request, type)) {
+  // Whether the request asks for the delayed delivery of an HTML page (v7).
+  if (type === 'text/html' && request.headers[DELIVERY_HEADER] === DELIVERY_PIECED) {
     deliverInPieces(fs.readFileSync(file), response);
     return;
   }
@@ -576,7 +566,7 @@ function answer(base, request, response) {
 // end inside a character or a tag; the browser's parser takes what it has.
 // What the delayed-delivery load of the page in hand does between two pieces
 // (v8): set by that page's check, nothing otherwise. Pages are checked one at a time.
-const delivery = { settle: async () => {} };
+const delivery = { settle: noop };
 
 async function deliverInPieces(body, response) {
   const size = Math.ceil(body.length / DELIVERY_PIECES);
@@ -636,23 +626,15 @@ function keyboardBorderSide(style, name) {
   return line !== 'none' && width !== '0px' ? [line, width, color].join(' ') : 'none';
 }
 
-// The outline as text, 'none' when it is not drawn (in the page).
-function keyboardOutline(style) {
-  const drawn = style.outlineStyle !== 'none' && style.outlineWidth !== '0px';
-  return drawn ? [style.outlineStyle, style.outlineWidth, style.outlineColor, style.outlineOffset].join(' ') : 'none';
-}
-
-// The element's box in the document, in whole pixels (in the page).
-function keyboardBox(element) {
-  const box = element.getBoundingClientRect();
-  return [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map((value) => Math.round(value)).join(' ');
-}
-
-// The style facts a visible focus indicator can be made of, as plain data (in the page).
+// The style facts a visible focus indicator can be made of, as plain data (in the
+// page); box is the element's box in the document, in whole pixels.
 function keyboardStyle(element) {
   const style = getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  // The outline as text, 'none' when it is not drawn.
+  const drawn = style.outlineStyle !== 'none' && style.outlineWidth !== '0px';
   return {
-    outline: keyboardOutline(style),
+    outline: drawn ? [style.outlineStyle, style.outlineWidth, style.outlineColor, style.outlineOffset].join(' ') : 'none',
     boxShadow: style.boxShadow,
     borders: ['top', 'right', 'bottom', 'left'].map((name) => keyboardBorderSide(style, name)).join(' / '),
     backgroundColor: style.backgroundColor,
@@ -660,13 +642,8 @@ function keyboardStyle(element) {
     textDecoration: [style.textDecorationLine, style.textDecorationStyle, style.textDecorationColor, style.textDecorationThickness].join(' '),
     opacity: style.opacity,
     transform: style.transform,
-    box: keyboardBox(element),
+    box: [box.left + window.scrollX, box.top + window.scrollY, box.width, box.height].map((value) => Math.round(value)).join(' '),
   };
-}
-
-// `.class.class` of a node (in the page).
-function selectorClasses(node) {
-  return [...node.classList].map((name) => `.${CSS.escape(name)}`).join('');
 }
 
 // `:nth-of-type(n)` when the node has same-tag siblings (in the page).
@@ -684,19 +661,15 @@ function selectorOf(element) {
       parts.unshift(`${node.localName}#${CSS.escape(node.id)}`);
       break;
     }
-    parts.unshift(node.localName + selectorClasses(node) + selectorPosition(node));
+    const classes = [...node.classList].map((name) => `.${CSS.escape(name)}`).join('');
+    parts.unshift(node.localName + classes + selectorPosition(node));
   }
   return parts.join(' > ');
 }
 
-// Displayed and visible (in the page).
-function isTabShown(element) {
-  return element.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true });
-}
-
-// Not disabled and not inert (in the page).
+// Displayed, visible, not disabled and not inert (in the page).
 function isTabEnabled(element) {
-  return !element.matches(':disabled') && !element.closest('[inert]');
+  return element.checkVisibility({ checkVisibilityCSS: true, visibilityProperty: true }) && !element.matches(':disabled') && !element.closest('[inert]');
 }
 
 // A tabindex below 0 takes the element out of the Tab order (in the page).
@@ -711,29 +684,22 @@ function isInClosedDetails(element) {
   return Boolean(closed) && !(element.localName === 'summary' && element.parentElement === closed);
 }
 
-// Only the first summary of a details is a stop (in the page).
-function isStopSummary(element) {
+// Tab can reach the element (in the page).
+function isTabReachable(element) {
+  return isTabEnabled(element) && isInTabOrder(element);
+}
+
+// Not taken out of the Tab order, not hidden in a closed details, and, for a
+// summary, the first one of its details (in the page).
+function isInTabOrder(element) {
+  if (hasNegativeTabindex(element) || isInClosedDetails(element)) return false;
   return element.localName !== 'summary' || element.parentElement?.querySelector(':scope > summary') === element;
 }
 
-// Tab can reach the element (in the page).
-function isTabReachable(element) {
-  return isTabShown(element) && isTabEnabled(element) && isInTabOrder(element);
-}
-
-// Not taken out of the Tab order, not hidden in a closed details, and a stop (in the page).
-function isInTabOrder(element) {
-  return !hasNegativeTabindex(element) && !isInClosedDetails(element) && isStopSummary(element);
-}
-
-// An input of type radio that has a name (in the page).
-function isNamedRadio(element) {
-  return element.localName === 'input' && element.type === 'radio' && Boolean(element.name);
-}
-
-// The radio's group, one Tab stop (the arrow keys move inside it), or null (in the page).
+// The group of an input of type radio that has a name: one Tab stop (the arrow
+// keys move inside it); null for any other element (in the page).
 function radioGroup(element) {
-  if (!isNamedRadio(element)) return null;
+  if (!(element.localName === 'input' && element.type === 'radio' && element.name)) return null;
   return `${element.form ? [...document.forms].indexOf(element.form) : -1}:${element.name}`;
 }
 
@@ -805,8 +771,8 @@ function keyboardEnd() {
 }
 
 const KEYBOARD_PAGE_FUNCTIONS = [
-  keyboardBorderSide, keyboardOutline, keyboardBox, keyboardStyle, selectorClasses, selectorPosition, selectorOf,
-  isTabShown, isTabEnabled, hasNegativeTabindex, isInClosedDetails, isStopSummary, isTabReachable, isInTabOrder, isNamedRadio, radioGroup,
+  keyboardBorderSide, keyboardStyle, selectorPosition, selectorOf,
+  isTabEnabled, hasNegativeTabindex, isInClosedDetails, isTabReachable, isInTabOrder, radioGroup,
   holdsInnerStops, keyboardCandidates, keyboardSetup, keyboardStop, keyboardEnd,
 ];
 
@@ -830,17 +796,6 @@ function walkEnd(stops, stop) {
   if (stop === null) return { how: 'left' };
   if (!stops.includes(stop)) return null;
   return stops[0] === stop ? { how: 'wrapped' } : { how: 'trap', from: stops.indexOf(stop) };
-}
-
-// Whether focus stayed on the element of the stop before, as it does while Tab
-// goes through the browser's own controls inside it (v25).
-const staysInside = (stops, stop) => stop.inner === true && stops[stops.length - 1] === stop.index;
-
-// The keyboard rows whose finding is gone, as findings (v24).
-function staleKeyboardFindings(baseline) {
-  return [...baseline.keyboardRows.values()]
-    .filter((row) => !row.seen)
-    .map((row) => `FAIL: stale baseline row: ${row.key} is no longer found; remove it`);
 }
 
 // Run in the page of the delayed load (v8): 'previous' while the document is
@@ -928,11 +883,8 @@ class PageCheck {
   }
 
   find(text) {
-    this.addFinding(`FAIL: ${this.label}: ${text}`);
-  }
-
-  // A finding line, once.
-  addFinding(line) {
+    // A finding line, once.
+    const line = `FAIL: ${this.label}: ${text}`;
     if (!this.findings.includes(line)) this.findings.push(line);
   }
 
@@ -958,12 +910,9 @@ class PageCheck {
 
   listen() {
     const { page } = this;
-    page.on('response', (response) => this.judgeResponse(response));
-    page.on('requestfailed', (request) => this.judgeFailedRequest(request));
-    page.on('console', (message) => this.judgeConsole(message));
+    const judges = { response: 'judgeResponse', requestfailed: 'judgeFailedRequest', console: 'judgeConsole', request: 'route', error: 'rendererEnded' };
+    for (const [event, judge] of Object.entries(judges)) page.on(event, (subject) => this[judge](subject));
     page.on('pageerror', (error) => this.find(`page error: ${error.message}`));
-    page.on('request', (request) => this.route(request));
-    page.on('error', (error) => this.rendererEnded(error));
   }
 
   // The page's renderer ended (v23); puppeteer says so only through
@@ -973,7 +922,7 @@ class PageCheck {
   rendererEnded(error) {
     if (this.crash) return;
     this.crash = `its renderer ended during the check (${error.message})`;
-    this.closing = this.page.close().catch(() => {});
+    this.closing = this.page.close().catch(noop);
   }
 
   // A response with an error status: excepted (counted once per URL) or a finding.
@@ -1006,7 +955,8 @@ class PageCheck {
   // external row lists it, else a finding.
   route(request) {
     const url = request.url();
-    if (this.staysLocal(url)) {
+    // The site itself, or a URL that needs no network, goes on.
+    if ([this.origin, 'data:', 'about:'].some((prefix) => url.startsWith(prefix))) {
       request.continue(this.delivery(request));
       return;
     }
@@ -1020,21 +970,12 @@ class PageCheck {
     request.abort('blockedbyclient');
   }
 
-  // The site itself, or a URL that needs no network.
-  staysLocal(url) {
-    return [this.origin, 'data:', 'about:'].some((prefix) => url.startsWith(prefix));
-  }
-
   // The overrides of a request to the site: on the delayed-delivery load, the
   // page's own navigation asks for the pieces; anything else goes unchanged.
   delivery(request) {
-    if (!this.pieced || !this.isPageNavigation(request)) return undefined;
+    // Only the navigation of the page itself, not of a frame inside it.
+    if (!this.pieced || !request.isNavigationRequest() || request.frame() !== this.page.mainFrame()) return undefined;
     return { headers: { ...request.headers(), [DELIVERY_HEADER]: DELIVERY_PIECED } };
-  }
-
-  // The navigation of the page itself, not of a frame inside it.
-  isPageNavigation(request) {
-    return request.isNavigationRequest() && request.frame() === this.page.mainFrame();
   }
 
   async checkDocument() {
@@ -1087,7 +1028,7 @@ class PageCheck {
     try {
       await this.page.reload({ waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     } finally {
-      delivery.settle = async () => {};
+      delivery.settle = noop;
       this.pieced = false;
     }
     return this.shiftOfThisLoad();
@@ -1180,7 +1121,9 @@ class PageCheck {
     for (let inside = 0; ; inside += 1) {
       await this.page.keyboard.press('Tab');
       const stop = await this.page.evaluate(inPage(keyboardStop));
-      if (!staysInside(stops, stop)) return { stop, ended: walkEnd(stops, stop.left ? null : stop.index) };
+      // Focus stayed on the element of the stop before, as it does while Tab goes
+      // through the browser's own controls inside it (v25).
+      if (!(stop.inner === true && stops[stops.length - 1] === stop.index)) return { stop, ended: walkEnd(stops, stop.left ? null : stop.index) };
       if (inside === INNER_STOPS_MAX) return { stop, ended: { how: 'trap', from: stops.length - 1 } };
     }
   }
@@ -1274,7 +1217,7 @@ function chromeGone(browser) {
     child?.once('exit', (code, signal) => reject(new Error(`Chrome ended during the run (exit ${code}, signal ${signal})`)));
     browser.once('disconnected', () => reject(new Error('Chrome disconnected during the run')));
   });
-  gone.catch(() => {}); // seen only while a check races it; the normal end is no error
+  gone.catch(noop); // seen only while a check races it; the normal end is no error
   return gone;
 }
 
@@ -1343,7 +1286,7 @@ function diedDuringLaunch(spawn) {
     }
     child.once('exit', died);
   }));
-  death.catch(() => {}); // seen only while the launch races it; a later death is chromeGone's
+  death.catch(noop); // seen only while the launch races it; a later death is chromeGone's
   return death;
 }
 
@@ -1359,27 +1302,23 @@ function launchOrDeath(launching, death) {
   death.catch(() => { deathFirst = true; });
   const failed = launching.catch(async (error) => {
     if (deathFirst || !live.chrome) throw error;
-    await rethrowAsDeath(error, death);
+    // The launch's own error, unless Chrome's process is seen ending within
+    // LAUNCH_EXIT_SETTLE_MS: then its death, with the launch's error kept beside it (v19).
+    try {
+      await orTimeout(death, LAUNCH_EXIT_SETTLE_MS);
+    } catch (died) {
+      died.launchError = error;
+      throw died;
+    }
+    throw error;
   });
-  failed.catch(() => {}); // a death that won the race may make this reject later
+  failed.catch(noop); // a death that won the race may make this reject later
   return Promise.race([failed, death]);
-}
-
-// The launch's own error, unless Chrome's process is seen ending within
-// LAUNCH_EXIT_SETTLE_MS: then its death, with the launch's error kept beside it (v19).
-async function rethrowAsDeath(error, death) {
-  try {
-    await orTimeout(death, LAUNCH_EXIT_SETTLE_MS);
-  } catch (died) {
-    died.launchError = error;
-    throw died;
-  }
-  throw error;
 }
 
 // A check that loses the race to a dead Chrome may still reject later.
 function unlessGone(work, gone) {
-  work.catch(() => {});
+  work.catch(noop);
   return Promise.race([work, gone]);
 }
 
@@ -1459,7 +1398,7 @@ async function endChromeGroup(pgid) {
 const REMOVE_TIMEOUT_MS = 3000;
 async function removeFolder(folder, what) {
   const removed = fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).then(() => 'removed');
-  removed.catch(() => {});
+  removed.catch(noop);
   const result = await orTimeout(removed, REMOVE_TIMEOUT_MS, 'late');
   if (result === 'late') throw new Error(`${what} ${folder} not removed within ${REMOVE_TIMEOUT_MS / 1000} s`);
 }
@@ -1610,17 +1549,13 @@ async function endChrome(browser) {
     return;
   }
   const child = browser.process();
-  if (!hasNothingToClose(browser, child)) {
-    await orTimeout(browser.close().catch(() => {}), CLOSE_TIMEOUT_MS);
+  // A browser that has ended, or whose connection is gone (puppeteer reports
+  // that before the process 'exit'), has nothing to close: close() on it
+  // only waits for its timeout, longer on a loaded machine.
+  if (browser.connected && !(child && hasEnded(child))) {
+    await orTimeout(browser.close().catch(noop), CLOSE_TIMEOUT_MS);
   }
   if (child?.pid) await endChromeGroup(child.pid);
-}
-
-// A browser that has ended, or whose connection is gone (puppeteer reports
-// that before the process 'exit'), has nothing to close: close() on it
-// only waits for its timeout, longer on a loaded machine.
-function hasNothingToClose(browser, child) {
-  return !browser.connected || Boolean(child && hasEnded(child));
 }
 
 // Every folder that is kept is named with its reason (site issue 63).
@@ -1646,7 +1581,8 @@ async function releaseClone(clone, profile, attempt) {
 async function releaseCloneFolder(clone, profile, attempt) {
   const now = fs.statSync(clone.folder, { throwIfNoEntry: false });
   if (!now) return false; // Chrome removed it itself: nothing is kept
-  if (!isSameFolder(now, clone)) {
+  // Same inode and same birth time: ext4 hands a freed inode out again (v19).
+  if (now.ino !== clone.inode || now.birthtimeMs !== clone.born) {
     leftForCleanup(`${clone.folder} was replaced by another folder after the launch`);
     return true;
   }
@@ -1658,11 +1594,6 @@ async function releaseCloneFolder(clone, profile, attempt) {
   return true;
 }
 
-// Same inode and same birth time: ext4 hands a freed inode out again (v19).
-function isSameFolder(stat, clone) {
-  return stat.ino === clone.inode && stat.birthtimeMs === clone.born;
-}
-
 // A new folder that is still there and is not the one removed is kept too:
 // the folder identified at the launch may have been another Chrome's, with
 // this one's made later.
@@ -1672,14 +1603,18 @@ function reportNewClonesLeft() {
   if (remaining.length > 0) leftForCleanup(`${remaining.length} new clone folder(s) remain in ${live.cloneBaseline.parent} (${remaining.join(', ')}), not the one identified at the launch`);
 }
 
+// Closes and removes what the run has open, then exits with the code; a failed
+// cleanup is named and exits 2.
+function exitAfterRelease(code, cause) {
+  release().then(() => exitAfterFlush(code), (error) => {
+    console.error(`browser gate: cleanup after ${cause} failed: ${error.message}`);
+    exitAfterFlush(2);
+  });
+}
+
 // A signal ends the run like an error would: close, remove, exit 128 + number.
 for (const [name, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
-  process.on(name, () => {
-    release().then(() => exitAfterFlush(code), (error) => {
-      console.error(`browser gate: cleanup after ${name} failed: ${error.message}`);
-      exitAfterFlush(2);
-    });
-  });
+  process.on(name, () => exitAfterRelease(code, name));
 }
 
 // An error nobody caught (a timer, an event handler) ends the run like an error
@@ -1694,10 +1629,7 @@ for (const kind of ['uncaughtException', 'unhandledRejection']) {
     const error = reason instanceof Error ? reason : new Error(String(reason));
     console.error(`FAIL: browser gate: uncaught error: ${error.message}`);
     console.error(error.stack || '');
-    release().then(() => exitAfterFlush(2), (cleanup) => {
-      console.error(`browser gate: cleanup after the uncaught error failed: ${cleanup.message}`);
-      exitAfterFlush(2);
-    });
+    exitAfterRelease(2, 'the uncaught error');
   });
 }
 
@@ -1754,7 +1686,7 @@ async function launchChrome(executablePath) {
     // the watch below is attached as soon as the launch resolves (v6).
     waitForInitialPage: false,
   });
-  live.launching.catch(() => {}); // a launch left behind by a dead Chrome may reject later
+  live.launching.catch(noop); // a launch left behind by a dead Chrome may reject later
   // A Chrome that dies during the launch ends it at once (v17), whoever holds
   // its pipe: the launch alone would wait for that pipe to close.
   try {
@@ -1793,6 +1725,9 @@ function report({ checks, version }, { pages, variants, exceptions, baseline }) 
     exitAfterFlush(1);
     return;
   }
+  // "a, b, c and d": the widths as the OK line says them.
+  const sizes = SIDEWAYS_VIEWPORTS.map(sizeOf);
+  const sizesText = `${sizes.slice(0, -1).join(', ')} and ${sizes[sizes.length - 1]}`;
   const sum = (key) => checks.reduce((total, check) => total + check[key], 0);
   const clsWorst = Math.max(...checks.map((check) => check.cls));
   console.log(
@@ -1800,7 +1735,7 @@ function report({ checks, version }, { pages, variants, exceptions, baseline }) 
     `doctype and charset present, console errors 0, failed requests 0 (${sum('excepted')} excepted), ` +
     `${sum('externalBlocked')} external requests blocked (listed), ` +
     `CLS worst ${clsWorst} (${sum('baselinedCls')} pages with a baselined CLS; each page also loaded once in ${deliveryWords}), ` +
-    `no new sideways scroll at ${sizesText()} (${sum('baselinedSideways')} baselined), ` +
+    `no new sideways scroll at ${sizesText} (${sum('baselinedSideways')} baselined), ` +
     `Tab walk: ${sum('keyboardStops')} stops, no new keyboard finding (${sum('baselinedKeyboard')} baselined) ` +
     `(viewport ${VIEWPORT.width}x${VIEWPORT.height}, ${version}, interval ${CLS_INTERVAL_MS} ms)`,
   );
@@ -1823,7 +1758,7 @@ function staleBaselineRows(baseline) {
     ...unseen(baseline.axeRows, (row) => `${row.key} is no longer found`),
     ...unseen(baseline.clsRows, (row) => `cls|${row.variant}|${row.page}|${row.text} was not measured`),
     ...unseen(baseline.sidewaysRows, (row) => `${row.key}|${row.text} no longer scrolls sideways`),
-    ...staleKeyboardFindings(baseline),
+    ...unseen(baseline.keyboardRows, (row) => `${row.key} is no longer found`),
   ];
 }
 

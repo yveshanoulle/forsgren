@@ -848,7 +848,7 @@ The POST gates, on the generated site:
   video or audio with controls and a date, time, datetime-local, month or week input,
   whose native controls take several Tab stops inside one element, is a trap only after
   50 more presses on it (the engine
-  `browser_gate v26`, the same checks in small named functions since v26, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
+  `browser_gate v27`, the same checks in small named functions since v26 and fewer functions since v27, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
   v4 = v3 plus the CLS interval from the load (default 1000 ms, no second read
   after axe) and the sideways measurement without scrollbar room (forsgren#377);
   the baseline format is unchanged, no migration.
