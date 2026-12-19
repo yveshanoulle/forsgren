@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# canon: test_gate_browser v39
+# canon: test_gate_browser v40
+# v40 (browser_gate v25, no site finding changes; the cases and the proof follow the same fix of a site's engine): the browser's own controls inside one element: case 69, an audio, a video and a date input walked through (green, 5 stops); case 70, a script that keeps focus on a video with controls, and case 71, a script that sends focus back to it, are still a keyboard trap (red, `focus cycles through 1 element(s)`) after 50 more presses; proof Ke (no presses allowed inside an element) turns case 69 red; proof Kd names the stale check of the keyboard rows by its new function; the v24 trap cases 63 and 64 and proofs Kb and Kc are unchanged
 # v39 (forsgren#747, the cases and proofs of browser_gate v24): cases 60 to 60c, a page that overflows at 640x800 and 320x568 (200 and 400 percent zoom) and not at 1280x800 is red naming each width, and green with a row for each; cases 61 to 65, the Tab walk: a clean page with a link, a button and an input (green, 3 stops), a link with `outline: none` and no other focus style (red, `focus shows no visible change`, no page text in the output), links whose focus shows a background, a shadow or an underline instead (green), an element Tab never reaches (red), a keyboard trap (red), and the elements the walk leaves out (closed details, display:none, disabled, tabindex -1, inert, the other radios of a group: green); cases 66 to 68d, the `keyboard|<variant>|<page>|<selector>|reason` baseline row (equal: a WARN, counted; gone: red stale; a row without a reason, listed twice, naming no variant or malformed: exit 2); proofs Kz (the zoom widths removed), Ka (the focus comparison always saying changed), Kb (the unreached check removed), Kc (the trap judgement removed) and Kd (the keyboard stale check removed); the sideways cases 45, N and O carry the row of the new 320x568 width, and the OK line names four widths and the Tab walk
 # forsgren#718 fixes in v38 (a site's CI red): proof U's mutant sent its pieces 0 ms apart, still one timer per piece, and on a busy machine (the proofs side by side, other Chromes) that timer fired late, the browser painted the first piece and the mutant was red (CLS 0.0041...); the mutant now sends the pieces with no pause at all (the timer line removed as well), and the proof runs with a seam that fires every 0 ms timer of the engine 150 ms late (LATE_TIMER_SEAM), so the busy machine is there on every run: main's mutant is red with it, every time, with the CI value
 # v38 (forsgren#715, CI red): case 59's seam ends the page's renderer with chrome://kill (the renderer exits at once, no crash dump) instead of Page.crash, whose crash dump a kernel core handler held back on GitHub's ubuntu-latest, so no crash was reported within 30 s there; the seam's answer is shown when the case is red. The helper of proofs La and Lb is mutant_chrome_main (was m53_mutant), so the mutation it applies runs inside a mutant_ function, as the parallel mutants self-test (h) holds
@@ -145,6 +146,10 @@
 #   Kb. the unreached check removed: case 63 turns green;
 #   Kc. the trap judgement removed: case 64 no longer names the trap;
 #   Kd. the keyboard stale check removed: case 67 turns green.
+#  69. <audio controls>, <video controls> and a date input between links -> green, one stop each
+#  70. a script that keeps focus on a <video controls>              -> red, keyboard trap
+#  71. a script that sends focus from the next link back to the video -> red, keyboard trap
+#   Ke. no presses allowed inside an element (v24 as it was): case 69 turns red.
 # The CLS interval starts at the load (forsgren#377):
 #  50. a page that reports a shift when it is read after the axe run -> green
 #   P. the CLS read moved back after the axe run: case 50 turns red.
@@ -305,9 +310,9 @@ FIRST_CASES=(8 1 31 32 33 34 30 23 22
   2 3 4 5 6 7 9 10 11 12 13 14 16 17 18 24a 24b 24c 24d 24e 24f 25
   26 27 28 29 35a 35b 35c 35d 35e 35f 36a 36b 36c 37 38 38b 40 39a 39b
   41 42 43 44 45 46 47 48 49a 49b 49c 49d 50 51 54 55 56 57 58a 58b 58c 58d 59
-  60 60c 61 62 62b 63 64 65 66 67 68a 68b 68c 68d)
+  60 60c 61 62 62b 63 64 65 66 67 68a 68b 68c 68d 69 70 71)
 SECOND_CASES=(19 20 21 55a 55b 55c 55d)
-SECOND_PROOFS=(a b c d e f g h i j k kslow l m n o p q t u y v w cr kz ka kb kc kd)
+SECOND_PROOFS=(a b c d e f g h i j k kslow l m n o p q t u y v w cr kz ka kb kc kd ke)
 SERIAL_CASES=(52h 52i 53j 53m 52a 52b 52c 52d 52e 52f 53 52g 52j 53d 53g 53h 53i 53l 54a 54b 54c 53e 53f)
 SERIAL_PROOFS=(r rb s x z dh la lb)
 # SHARD_FOLLOWERS: "<unit> <the cases and proofs that run in its shard>" (v30).
@@ -1279,6 +1284,35 @@ case_68d() {
 "
   run_gate kbnoring
   want_exit "68d: a keyboard row with a field missing" 2 "a row is keyboard|<variant>|<page>|<selector>|reason"
+}
+
+# The browser's own controls (v25): inside these elements Tab has several stops
+# while document.activeElement stays the element. The video comes first, so its
+# inner stops are not taken for the wrap round either. Nothing is requested:
+# preload is none. Each is a block of its own: on one line with the links, one
+# that arrives in a later piece moves the line (a layout shift). The audio is
+# below the fold: Chrome's audio bar moves inside itself while it loads (CLS
+# 0.0006 when it is in view).
+VIDEO_TAG='<p><video id="vid" controls preload="none" width="300" height="150" src="/absent.mp4"></video></p>'
+make_site kbnative "$(page "${VIDEO_TAG} <p><a href=\"#1\">one</a></p> <p><input id=\"day\" type=\"date\" aria-label=\"Day\"></p> <p style=\"margin-top: 900px\"><audio id=\"aud\" controls preload=\"none\" src=\"/absent.mp3\"></audio></p> <p><a href=\"#2\">two</a></p>" '')"
+make_site kbvideotrap "$(page "<a href=\"#1\">one</a> ${VIDEO_TAG} <a id=\"two\" href=\"#2\">two</a><script>document.addEventListener(\"keydown\", function (e) { if (e.key === \"Tab\" && document.activeElement.id === \"vid\") e.preventDefault(); });</script>" '')"
+make_site kbvideoback "$(page "<a href=\"#1\">one</a> ${VIDEO_TAG} <a id=\"two\" href=\"#2\">two</a> <a id=\"three\" href=\"#3\">three</a><script>document.getElementById(\"two\").addEventListener(\"focus\", function () { document.getElementById(\"vid\").focus(); });</script>" '')"
+case_69() {
+  own_fixtures kbnative
+  run_gate kbnative
+  want_green "69: the browser's own controls of an audio, a video and a date input are no trap" "Tab walk: 5 stops, no new keyboard finding (0 baselined)"
+}
+case_70() {
+  own_fixtures kbvideotrap
+  run_gate kbvideotrap
+  want_red "70: a script that keeps focus on a video with controls" "FAIL: keyboard light /: video#vid: keyboard trap, focus cycles through 1 element(s) and does not leave them"
+  want_said "70b: and the link behind it is not reachable" "FAIL: keyboard light /: a#two: not reachable with Tab"
+}
+case_71() {
+  own_fixtures kbvideoback
+  run_gate kbvideoback
+  want_red "71: a script that sends focus back to the video" "FAIL: keyboard light /: video#vid: keyboard trap, focus cycles through 1 element(s) and does not leave them"
+  want_said "71b: and the link behind it is not reachable" "FAIL: keyboard light /: a#three: not reachable with Tab"
 }
 
 # 54-56: the delayed-delivery load (forsgren#611). A table of 30 narrow rows,
@@ -2664,9 +2698,18 @@ mutant_kc() {
 printf 'keyboard|light|/|a#solo|%s\nkeyboard|light|/|a#gone|%s\n' "$REASON" "$REASON" > "${TMP}/kbnoring/baseline.txt"
 stage kd kbnoring
 mutant_kd() {
-  if mutant_engine "s/^  for (const row of baseline.keyboardRows.values()) {/  for (const row of []) {/"; then
+  if mutant_engine "s/^    .filter((row) => !row.seen)\$/    .filter(() => false)/"; then
     run_mutant "$MUTANT_ENGINE" "${TMP}/fx_kd"
     want_green "mutation proof Kd: without the keyboard stale check case 67 turns green" "OK:"
+  fi
+}
+
+# Ke: no presses allowed inside an element (v24 as it was) -> case 69 turns red.
+stage ke kbnative
+mutant_ke() {
+  if mutant_engine "s/^const INNER_STOPS_MAX = 50;/const INNER_STOPS_MAX = 0;/"; then
+    run_mutant "$MUTANT_ENGINE" "${TMP}/fx_ke"
+    want_red "mutation proof Ke: without presses inside an element case 69 turns red" "keyboard trap, focus cycles through 1 element(s)"
   fi
 }
 

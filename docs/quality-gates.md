@@ -844,8 +844,11 @@ The POST gates, on the generated site:
   the overflow in pixels; one rule for every page with a table; and, since v24, a Tab walk
   per page (forsgren#747): `FAIL: keyboard <variant> <page>: <selector>: focus shows no
   visible change`, `... not reachable with Tab` or `... keyboard trap, ...`, known
-  findings in the baseline as `keyboard|<variant>|<page>|<selector>|reason` (the engine
-  `browser_gate v24`, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
+  findings in the baseline as `keyboard|<variant>|<page>|<selector>|reason`; since v25 a
+  video or audio with controls and a date, time, datetime-local, month or week input,
+  whose native controls take several Tab stops inside one element, is a trap only after
+  50 more presses on it (the engine
+  `browser_gate v25`, decisions #365, #380, #410 and #611, forsgren#620, estate issue 629, forsgren#630, forsgren#642, forsgren#649, forsgren#682, forsgren#710; the CLS stays measured at 1280x800 alone).
   v4 = v3 plus the CLS interval from the load (default 1000 ms, no second read
   after axe) and the sideways measurement without scrollbar room (forsgren#377);
   the baseline format is unchanged, no migration.
