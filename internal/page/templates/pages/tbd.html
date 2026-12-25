@@ -1,5 +1,8 @@
 {{define "tbdrowhead"}}            <th scope="row">{{if .IsLabel}}<span class="visually-hidden">{{.Project}}: </span>{{template "labelheader" (labelheader .Name)}}{{else}}{{.Name}}{{end}}</th>
-{{end}}{{define "title"}}{{.TbdTitle}} · {{.Title}}{{end -}}
+{{end}}{{define "tbdvolumeheads"}}            <th scope="col" class="num">Commits</th>
+            <th scope="col" class="num">Pushes</th>
+            <th scope="col" class="num">Deployments</th>
+            <th scope="col" class="num">Deployed commits</th>{{end}}{{define "title"}}{{.TbdTitle}} · {{.Title}}{{end -}}
 {{template "header" .}}  <main>
     <h1 id="tbd-heading">{{.TbdTitle}}</h1>
 {{if .TbdMetrics}}{{$all := .TbdAll}}    <div class="table-scroll" role="region" aria-labelledby="tbd-heading" tabindex="0">
@@ -12,10 +15,7 @@
             <th scope="colgroup" colspan="1">Developers</th>
           </tr>
           <tr>{{range .TbdGroupHeads}}{{template "spreadheadall" .}}{{end}}
-            <th scope="col" class="num">Commits</th>
-            <th scope="col" class="num">Pushes</th>
-            <th scope="col" class="num">Deployments</th>
-            <th scope="col" class="num">Deployed commits</th>{{range .TbdBatchHeads}}{{template "spreadheadall" .}}{{end}}
+{{template "tbdvolumeheads"}}{{range .TbdBatchHeads}}{{template "spreadheadall" .}}{{end}}
             <th scope="col" class="num">Direct</th>
             <th scope="col" aria-label="pull request share of commits" class="num">PR</th>
             <th scope="col" aria-label="unknown author share of commits" class="num">Unknown</th>
@@ -24,10 +24,7 @@
           </tr>
 {{else}}          <tr>
             <th scope="col">Project</th>{{range .TbdGroupHeads}}{{template "spreadheadone" .}}{{end}}
-            <th scope="col" class="num">Commits</th>
-            <th scope="col" class="num">Pushes</th>
-            <th scope="col" class="num">Deployments</th>
-            <th scope="col" class="num">Deployed commits</th>{{range .TbdBatchHeads}}{{template "spreadheadone" .}}{{end}}
+{{template "tbdvolumeheads"}}{{range .TbdBatchHeads}}{{template "spreadheadone" .}}{{end}}
             <th scope="col" aria-label="direct share of commits" class="num">Direct share</th>
             <th scope="col" aria-label="pull request share of commits" class="num">PR share</th>
             <th scope="col" aria-label="unknown author share of commits" class="num">Unknown share</th>
@@ -72,7 +69,7 @@
           </tr>
 {{end}}        </thead>
         <tbody>
-{{range .TbdIntegrationRows}}          <tr{{if .IsLabel}} class="label"{{end}}>
+{{range .TbdIntegrationRows}}          <tr{{if .IsLabel}} class="label integration"{{end}}>
 {{template "tbdrowhead" .}}{{if .NoData}}            <td colspan="{{.IntegrationSpan}}">{{.NoDataSentence}}</td>
 {{else}}{{range .IntegrationGroups}}{{template "spreadgroup" .}}{{end}}{{end}}          </tr>
 {{end}}        </tbody>

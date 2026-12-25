@@ -147,7 +147,7 @@ func TestTheIntegrationTableSpansItsColumnsForNoData(t *testing.T) {
 		part := integrationPart(t, data)
 		wantAll(t, "service", part, labelCell("Acme Shop", "IOS")+"\n            <td colspan=\""+span+
 			"\">currently no data for this service in the last 30 days</td>", labelCell("Acme Shop", "Website"),
-			"<tr class=\"label\">")
+			"<tr class=\"label integration\">")
 		data.HideSubRows = true
 		wantNone(t, "sub rows off", integrationPart(t, data), "IOS", "Website")
 	}

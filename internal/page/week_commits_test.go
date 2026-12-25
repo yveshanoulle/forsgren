@@ -19,6 +19,7 @@ func weekPageDataWithoutCommits() Data {
 	data.WeekCommits = false
 	// Failures on every row, so no run of cells repeats (the HTML duplication
 	// ceiling is 0%) now that the commit cells do not break the runs.
+	data.Week.Rows[0].Failed = [7]int{1, 0, 3, 2, 0, 0, 3}
 	data.Week.Rows[1].Failed = [7]int{1, 0, 2, 0, 3, 1, 0}
 	data.Week.Rows[3].Failed = [7]int{2, 0, 0, 1, 0, 0, 4}
 	return data

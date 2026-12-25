@@ -41,13 +41,14 @@ func TestWeekPageMarksTheHighestDeploysShareOfEachRowBlue(t *testing.T) {
 
 // TestWeekPageMarksTheHighestDeploysShareWithTheFailuresOfEveryRow: in
 // weekPageDataWithoutCommits Website's failures tie Friday to Sunday at 7 of
-// 35, 20% each, and Acme Docs' put Sunday at 12 of 36, 33%, as Acme Shop's
-// Wednesday; the Total's Sunday is 22 of 72, 30% (forsgren#601).
+// 35, 20% each, Acme Docs' put Sunday at 12 of 36, 33%, and Acme Shop's put
+// Wednesday at 12 of 38, 31%; the Total's Sunday is 22 of 74, 29%
+// (forsgren#601).
 func TestWeekPageMarksTheHighestDeploysShareWithTheFailuresOfEveryRow(t *testing.T) {
 	got := rendered(t, "week.html", weekPageDataWithoutCommits())
-	wantAll(t, "week.html", got, deploysHighestCell("35%"), deploysHighestCell("30%"))
+	wantAll(t, "week.html", got, deploysHighestCell("35%"), deploysHighestCell("29%"), deploysHighestCell("31%"))
 	wantCount(t, got, deploysHighestCell("20%"), 3)
-	wantCount(t, got, deploysHighestCell("33%"), 2)
+	wantCount(t, got, deploysHighestCell("33%"), 1)
 	wantCount(t, got, `class="num highest-deploys"`, 7)
 }
 

@@ -99,7 +99,7 @@ func labelledRows() []metrics.Row {
 		{Level: label, Name: "IOS"},
 		row(label, "Website", rarely, metrics.LeadTime{}, metrics.Recovery{Unrecovered: 1}, cf(3, 1, metrics.FortyPercent)),
 		row(metrics.ProjectRow, "Acme Tools", metrics.Frequency{InWindow: 3, Latest: latest, Band: metrics.WeeklyToMonthly},
-			slow, metrics.Recovery{}, cf(3, 0, metrics.ZeroPercent)),
+			fast, metrics.Recovery{}, cf(3, 0, metrics.ZeroPercent)),
 		{Level: metrics.ProjectRow, Name: "Acme Docs"},
 	}
 	rows[0].Rework = metrics.ReworkRate{Deployments: 18, Rework: 2, Band: metrics.TwentyPercent}

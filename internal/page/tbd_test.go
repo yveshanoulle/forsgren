@@ -310,6 +310,7 @@ func noPulls() Data {
 func uncollected() Data {
 	data := noPulls()
 	data.PullsUncollected = true
+	data.TbdMetrics[1].Deploy.TimeToDeploy.Median = 45 * time.Minute
 	return data
 }
 
