@@ -223,6 +223,7 @@ else, and a row without a reason is red.
 | Gate | What is excused | Where it is recorded |
 |------|-----------------|----------------------|
 | Go vulnerabilities | when the vulnerability database does not answer, the gate prints a SKIP line and exits 0, never the OK line of a pass. The scheduled run sets `FORSGREN_VULN_DB_REQUIRED=1`, which turns the skip into a red | the header of [Scripts/check_govulncheck.sh](../Scripts/check_govulncheck.sh) and [.github/workflows/vulncheck.yml](../.github/workflows/vulncheck.yml), against forsgren#87 |
+| npm audit | one dated advisory: GHSA-ph72-6qx5-m2gq (glob, dev only through htmlhint), re-check 2027-01-07 | [Scripts/npm_audit_exceptions.txt](../Scripts/npm_audit_exceptions.txt), against forsgren#755 |
 
 The other exception files are empty, with the rule for a row in their header:
 [Scripts/htmlhint_exceptions.txt](../Scripts/htmlhint_exceptions.txt),

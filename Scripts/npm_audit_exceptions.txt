@@ -18,3 +18,10 @@
 # on one further out. A re-check means looking for a fix: when one is out,
 # remove the entry and update; when there is none, move the date forward by
 # at most 7 days and add one line to the entry's history below.
+#
+# GHSA-ph72-6qx5-m2gq (glob, fixed only in glob 15) reaches forsgren only
+# through htmlhint, which cannot run on glob 15.
+# History:
+#   2026-12-31 ruled by Yves on forsgren#755 (re-checked weekly); first
+#              re-check 2027-01-07.
+GHSA-ph72-6qx5-m2gq|glob|2027-01-07|forsgren#755|dev only (htmlhint); fixed only in glob 15, which htmlhint cannot run on

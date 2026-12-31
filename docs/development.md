@@ -328,9 +328,10 @@ days after today, and the gate is red on one further out, so nobody can set
 an exception a month ahead. A re-check means looking for a fix. When one is
 out, remove the line and update. When there is none, move the date forward
 by at most 7 days and add one line to the entry's history comment in the
-file (or note it on the issue). Today there is no exception: the file holds
-no row (the braces row of forsgren#13 was removed in forsgren#419, when npm
-audit stopped reporting it). The gate is red on a moderate, high or critical
+file (or note it on the issue). Today there is one exception: the glob
+advisory GHSA-ph72-6qx5-m2gq (forsgren#755), re-check 2027-01-07 (the braces
+row of forsgren#13 was removed in forsgren#419, when npm audit stopped
+reporting it). The gate is red on a moderate, high or critical
 advisory (forsgren#434, decision #420); a low one is listed, not red, and is
 fixed by updating the lockfile.
 
